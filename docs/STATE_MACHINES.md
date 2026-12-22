@@ -133,17 +133,17 @@ Invariants:
 
 ### 6. Admin path rewrite
 
-Where: `rewriteAdminPrefix` and the `/_admin/*` guard in `src/routes/admin.ts`, and `httpsRedirect` and `securityHeaders` in `src/app/security.ts`.
+Where: `rewriteAdminPrefix` and the `/_admin/*` guard in `src/routes/admin.ts`, and `canonicalRedirect` and `securityHeaders` in `src/app/security.ts`.
 
 States per request: Public, Secret-prefix (the path equals `ADMIN_PATH` or starts with `ADMIN_PATH/`), Rewritten (`/_admin/...` and in the `rewrittenRequests` WeakSet) and Direct-admin (`/_admin/...` and not rewritten).
 
-| From          | Event        | Guard                                      | To        | Action                                       |
-| ------------- | ------------ | ------------------------------------------ | --------- | -------------------------------------------- |
-| any           | http request |                                            | redirect  | 301 to https, with the security headers      |
-| Secret-prefix | middleware   | prefix is not `/_admin`                    | Rewritten | new Request, `app.fetch` again               |
-| Direct-admin  | middleware   | prefix is not `/_admin`                    | 404       | `c.notFound()`                               |
-| Direct-admin  | middleware   | prefix is `/_admin`                        | admin     | continue                                     |
-| Public        | middleware   | shares the prefix string but not a segment | Public    | served, so `/media` survives `ADMIN_PATH=/m` |
+| From          | Event       | Guard                                      | To        | Action                                       |
+| ------------- | ----------- | ------------------------------------------ | --------- | -------------------------------------------- |
+| any           | http or www |                                            | redirect  | 301 to https on the bare host                |
+| Secret-prefix | middleware  | prefix is not `/_admin`                    | Rewritten | new Request, `app.fetch` again               |
+| Direct-admin  | middleware  | prefix is not `/_admin`                    | 404       | `c.notFound()`                               |
+| Direct-admin  | middleware  | prefix is `/_admin`                        | admin     | continue                                     |
+| Public        | middleware  | shares the prefix string but not a segment | Public    | served, so `/media` survives `ADMIN_PATH=/m` |
 
 `securityHeaders` runs first and wraps every response, including 304s, 404s and redirects. Every `/_admin/*` response, including auth failures and 404s, is `Cache-Control: private, no-store`.
 

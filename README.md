@@ -179,6 +179,7 @@ If the index is down, the admin stats, update, upload and list calls answer 503 
 
 - Images from `/media/:id` and `/img/:id` are sent with `max-age` of 1 year and `s-maxage` of 1 day. Image URLs never change bytes.
 - The gallery's first list page, `/api/images?limit=200`, is cached for 60 s at the edge and 30 s in the browser. Other list pages are not edge-cached, and search results are `private, no-store`.
+- `www.` requests redirect to the bare host, so the two hosts share one set of cache entries. Route both hosts to the Worker, or remove `canonicalRedirect` in `src/app/security.ts` if you serve only `www`.
 - The gallery page `/` is `no-cache`, so browsers revalidate on every visit.
 - Admin responses are `private, no-store`.
 - Every response, including 304s, 404s and redirects, carries the security headers (HSTS, `nosniff`, referrer and permissions policies).

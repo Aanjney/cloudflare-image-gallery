@@ -19,9 +19,14 @@ export const securityHeaders: MiddlewareHandler = async (c, next) => {
   });
 };
 
-export const httpsRedirect: MiddlewareHandler = async (c, next) => {
+const WWW_PREFIX = /^www\./;
+
+/** Sends http and www requests to https on the bare host, so one origin owns every cache key. */
+export const canonicalRedirect: MiddlewareHandler = async (c, next) => {
   const url = new URL(c.req.url);
-  if (url.protocol !== 'http:') return next();
+  const hostname = url.hostname.replace(WWW_PREFIX, '');
+  if (url.protocol !== 'http:' && hostname === url.hostname) return next();
   url.protocol = 'https:';
+  url.hostname = hostname;
   return c.redirect(url.toString(), 301);
 };

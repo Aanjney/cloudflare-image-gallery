@@ -423,6 +423,23 @@ describe('security headers', () => {
   });
 });
 
+describe('www host', () => {
+  const locationOf = async (url: string) => {
+    const response = await app.fetch(new Request(url), createEnv().env, ctx);
+    return [response.status, response.headers.get('location')];
+  };
+
+  it('redirects to the bare host in one hop and keeps the path and query', async () => {
+    const target = 'https://gallery.test/img/a?w=480&q=78';
+    expect(await locationOf('https://www.gallery.test/img/a?w=480&q=78')).toEqual([301, target]);
+    expect(await locationOf('http://www.gallery.test/img/a?w=480&q=78')).toEqual([301, target]);
+  });
+
+  it('leaves hosts that only start with www alone', async () => {
+    expect(await locationOf('https://wwwgallery.test/robots.txt')).toEqual([200, null]);
+  });
+});
+
 describe('admin responses', () => {
   it('are never cached', async () => {
     const { env } = createEnv(undefined, { ACCESS_BYPASS_DEV: 'true' });
