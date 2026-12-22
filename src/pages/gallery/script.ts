@@ -12,7 +12,7 @@ import {
 } from '../shared/script';
 import { emitThemeToggle } from '../shared/theme';
 import { CLS, CONTACT_EMAIL, ICON, ID } from './markup';
-import { PLACEHOLDER_FADE_MS, THEME_COLORS, TILE_SIZES } from './styles';
+import { PLACEHOLDER_FADE_MS, THEME_COLORS, TILE_SLOTS } from './styles';
 
 const CAROUSEL_DETAILS = [
   ['cameraBody', ICON.photo_camera],
@@ -56,6 +56,12 @@ ${emitThemeToggle(THEME_COLORS)}
   var CONTACT_EMAIL = ${JSON.stringify(CONTACT_EMAIL)};
   var CAROUSEL_DETAILS = ${JSON.stringify(CAROUSEL_DETAILS)};
   var FIRST_SCREEN_TIMEOUT_MS = 4000;
+  /* Tiles load at most 2x density. A 3x phone would fetch about 3 times the bytes for little visible gain. */
+  var MAX_TILE_DENSITY = 2;
+  var densityCut = Math.max(1, devicePixelRatio / MAX_TILE_DENSITY);
+  var TILE_SIZES = ${JSON.stringify(TILE_SLOTS)}.map(function(slot) {
+    return slot.media + 'calc((' + slot.row + ') / ' + slot.columns * densityCut + ')';
+  }).join(', ');
 
   var allItems = [];
   var currentIndex = -1;
@@ -137,7 +143,7 @@ ${emitThemeToggle(THEME_COLORS)}
       img.loading = 'lazy';
       img.decoding = 'async';
       img.alt = item.alt || 'Film photograph';
-      img.sizes = '${TILE_SIZES}';
+      img.sizes = TILE_SIZES;
       tiles.push({ el: el, img: img, id: item.id });
       (function(phEl, imgEl) {
         imgEl.addEventListener('load', function() {
@@ -213,7 +219,7 @@ ${emitThemeToggle(THEME_COLORS)}
     });
   }
 
-  /* The carousel uses the grid variants, so on a phone it reuses the image its tile already loaded. */
+  /* The viewer has no density cap, so a dense phone shows the tile image until the sharper one loads. */
   function preloadImage(id) {
     if (imgCache[id]) return imgCache[id];
     var img = new Image();
