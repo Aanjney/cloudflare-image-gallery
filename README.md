@@ -151,7 +151,7 @@ Admin requests other than `GET` and `HEAD` must also send an `Origin` header equ
 | GET    | `/api/images`                | Public | List images (`cursor`, `limit` default 20 and max 500, `q`) |
 | GET    | `/media/:id`                 | Public | Original image from R2                                      |
 | GET    | `/img/:id`                   | Public | Resized image (`w`, `q`, `fmt`)                             |
-| GET    | `/sitemap.xml`               | Public | Sitemap of up to 500 images                                 |
+| GET    | `/sitemap.xml`               | Public | Sitemap of the gallery page and up to 500 resized images    |
 | GET    | `/robots.txt`                | Public | Robots file pointing at the sitemap                         |
 | GET    | `/favicon.svg`               | Public | Favicon                                                     |
 | GET    | `/favicon.ico`               | Public | Redirects to `/favicon.svg`                                 |

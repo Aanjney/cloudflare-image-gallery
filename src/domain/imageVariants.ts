@@ -20,6 +20,9 @@ export const GALLERY_GRID_DEFAULT_VARIANT: ImageVariant = {
   format: 'auto',
 };
 
+/** Also the largest grid size. Crawlers get it instead of the originals, which run to tens of megabytes. */
+export const SITEMAP_IMAGE_VARIANT: ImageVariant = { width: 1600, quality: 82, format: 'auto' };
+
 export const GALLERY_GRID_VARIANTS: ImageVariant[] = [
   { width: 240, quality: 75, format: 'auto' },
   { width: 320, quality: 78, format: 'auto' },
@@ -27,7 +30,7 @@ export const GALLERY_GRID_VARIANTS: ImageVariant[] = [
   { width: 720, quality: 80, format: 'auto' },
   GALLERY_GRID_DEFAULT_VARIANT,
   { width: 1200, quality: 80, format: 'auto' },
-  { width: 1600, quality: 82, format: 'auto' },
+  SITEMAP_IMAGE_VARIANT,
 ];
 
 export const ADMIN_THUMB_VARIANT: ImageVariant = {

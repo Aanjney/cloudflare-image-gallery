@@ -1,7 +1,7 @@
 import { FAVICON_SVG } from '../favicon';
 import { listImages } from '../do/client';
 import { LIST_LIMITS } from '../domain/contract';
-import { mediaUrl } from '../domain/imageVariants';
+import { SITEMAP_IMAGE_VARIANT, imagePath } from '../domain/imageVariants';
 import type { GalleryApp } from '../types';
 
 const faviconHeaders = {
@@ -31,14 +31,20 @@ export const registerSiteMetaRoutes = (app: GalleryApp) => {
       });
     }
 
-    const baseUrl = new URL(c.req.url).origin;
-    const urls = listed.data.items.map(
-      (item) =>
-        `<url><loc>${mediaUrl(baseUrl, item.id)}</loc><lastmod>${item.createdAt}</lastmod></url>`,
-    );
-    const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join(
-      '\n',
-    )}\n</urlset>`;
+    const { origin } = new URL(c.req.url);
+    const { items } = listed.data;
+    // The index lists the newest photo first.
+    const lastmod = items.length ? `<lastmod>${items[0].createdAt}</lastmod>` : '';
+    const images = items.map(({ id }) => {
+      const loc = (origin + imagePath(id, SITEMAP_IMAGE_VARIANT)).replaceAll('&', '&amp;');
+      return `<image:image><image:loc>${loc}</image:loc></image:image>`;
+    });
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
+<url><loc>${origin}/</loc>${lastmod}
+${images.join('\n')}
+</url>
+</urlset>`;
     return c.text(xml, 200, { 'Content-Type': 'application/xml; charset=utf-8' });
   });
 };
