@@ -188,7 +188,7 @@ If the index is down, the admin stats, update, upload and list calls answer 503 
 
 ## Known limitations
 
-- Deleting a photo purges the edge cache only in the data center that handled the delete. Other data centers can serve their copy for up to 1 hour. Browsers that already loaded it can keep it for a year.
+- Deleting a photo purges the edge cache only in the data center that handled the delete. Other data centers can serve their copy for up to 1 hour. A direct `/cdn-cgi/image/` URL skips the Worker, so Cloudflare can answer it from its own cache for about as long, even in the same data center. Browsers that already loaded it can keep it for a year.
 - The photo list has the same problem. Uploads, edits and deletes purge the cached first page only in the local data center, so other data centers can show a stale list for up to 60 seconds.
 - Search loads and scans every image's metadata on each request. That is fine for a personal gallery but does not scale.
 - The index holds at most 5,000 images (`LIST_LIMITS.maxPhotos` in `src/domain/contract.ts`). Uploads past that fail with a 409.
