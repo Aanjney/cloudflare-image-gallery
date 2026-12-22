@@ -68,6 +68,23 @@ describe('resized images stored in R2', () => {
     expect(resize).toHaveBeenCalledTimes(2);
   });
 
+  it.each([
+    ['internal=ok/h q=0 n=1+1', 1],
+    ['internal=ram/- q=0 n=0+84', 1],
+    ['err=9402', 0],
+    ['internal=ok/h err=9402', 0],
+  ])('with cf-resized "%s" stores %i copies', async (cfResized, copies) => {
+    resize.mockImplementation(
+      async () =>
+        new Response('small', {
+          headers: { 'Content-Type': 'image/avif', 'cf-resized': cfResized },
+        }),
+    );
+    await get(TILE);
+
+    expect(storedKeys()).toHaveLength(copies);
+  });
+
   it('does not store an original that the resizer passed through', async () => {
     resize.mockImplementation(
       async () => new Response('huge original', { headers: { 'Content-Type': 'image/jpeg' } }),

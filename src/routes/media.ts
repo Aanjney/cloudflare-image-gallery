@@ -43,9 +43,14 @@ const getStoredVariant = (env: Env, key: string) =>
     label: 'R2 variant get',
   }).catch(() => null);
 
-/** Cloudflare sets this on real resizes. Without it the body can be the full original. */
-const wasResized = (resp: Response) =>
-  resp.headers.get('cf-resized')?.startsWith('internal=ok') ?? false;
+/**
+ * Cloudflare reports a real resize as `internal=ok/...`, or `internal=ram/...` when it still had the
+ * source in memory. Without that, or with `err=`, the body can be the full original.
+ */
+const wasResized = (resp: Response) => {
+  const result = resp.headers.get('cf-resized') ?? '';
+  return result.startsWith('internal=') && !result.includes('err=');
+};
 
 /** Runs after every store and every stored hit, so a copy that outlives its photo is served at most once more. */
 const dropVariantIfDeleted = async (env: Env, id: string, key: string) => {
