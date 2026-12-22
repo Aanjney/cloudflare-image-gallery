@@ -9,11 +9,18 @@ const GRID_COLUMNS = [
   { minWidth: 1280, columns: 3 },
 ];
 
-export const TILE_SIZES = [...GRID_COLUMNS]
+const GRID_MAX_WIDTH = '1800px';
+const GRID_PADDING_REM = 2;
+const GRID_GAP_REM = 2;
+
+/** The `sizes` entries for a tile, widest first. Its width is `(row) / columns`. */
+export const TILE_SLOTS = [{ minWidth: 0, columns: 1 }, ...GRID_COLUMNS]
   .reverse()
-  .map(({ minWidth, columns }) => `(min-width:${minWidth}px) ${Math.ceil(100 / columns)}vw`)
-  .concat('100vw')
-  .join(',');
+  .map(({ minWidth, columns }) => ({
+    media: minWidth ? `(min-width:${minWidth}px) ` : '',
+    row: `min(100vw,${GRID_MAX_WIDTH}) - ${2 * GRID_PADDING_REM + (columns - 1) * GRID_GAP_REM}rem`,
+    columns,
+  }));
 
 export const PLACEHOLDER_FADE_MS = 400;
 
@@ -97,8 +104,8 @@ html:not(.icons-ready) .material-symbols-outlined{color:transparent}
 }
 
 .masonry{
-  column-count:1;column-gap:2rem;
-  max-width:1800px;margin:0 auto;padding:0 2rem 6rem;
+  column-count:1;column-gap:${GRID_GAP_REM}rem;
+  max-width:${GRID_MAX_WIDTH};margin:0 auto;padding:0 ${GRID_PADDING_REM}rem 6rem;
 }
 /* Keeps the footer below the fold until the first page renders, so it doesn't shift. */
 .masonry:empty{min-height:100vh}

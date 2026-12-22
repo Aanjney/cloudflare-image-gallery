@@ -1,4 +1,5 @@
 import { getEdgeCache } from '../app/cache';
+import { IMAGE_EDGE_TTL_SECONDS } from '../app/cacheControl';
 import { RETRY_POLICIES, retry } from '../app/retry';
 import {
   addImageMeta,
@@ -9,7 +10,12 @@ import {
 } from '../do/client';
 import { firstPageCacheKey } from '../domain/contract';
 import type { ImageMeta, MetaFields } from '../domain/imageMeta';
-import { UPLOAD_WARM_VARIANTS, imagePath, photoCacheKeys } from '../domain/imageVariants';
+import {
+  UPLOAD_WARM_VARIANTS,
+  imagePath,
+  photoCacheKeys,
+  storedVariantKeys,
+} from '../domain/imageVariants';
 import type { Env } from '../types';
 
 const UPLOAD_WARM_TIMEOUT_MS = 10_000;
@@ -74,7 +80,7 @@ export async function uploadPhoto(
     Promise.allSettled(
       UPLOAD_WARM_VARIANTS.map((variant) =>
         fetch(origin + imagePath(id, variant), {
-          cf: { cacheEverything: true, cacheTtl: 86400 },
+          cf: { cacheEverything: true, cacheTtl: IMAGE_EDGE_TTL_SECONDS },
           signal: AbortSignal.timeout(UPLOAD_WARM_TIMEOUT_MS),
         }),
       ),
@@ -98,7 +104,20 @@ type DeletePhotoResult =
   { ok: true } | { ok: false; stage: 'index' | 'storage'; error: string; detail?: string };
 
 /**
- * Deletes the R2 object before the index entry. The index holds the only pointer to the
+ * Removes resized images that a request stored while the photo was being deleted. Run it once
+ * the index entry is gone, including on a retried delete that finds no entry.
+ */
+export const sweepStoredVariants = (env: Env, id: string): Promise<boolean> =>
+  retry(() => env.IMAGES_BUCKET.delete(storedVariantKeys(id)), RETRY_POLICIES.r2Delete).then(
+    () => true,
+    (err) => {
+      console.error(`resized images may remain after delete: id=${id}`, err);
+      return false;
+    },
+  );
+
+/**
+ * Deletes the R2 objects before the index entry. The index holds the only pointer to the
  * object, so this order leaves every partial failure in a state a retry can finish.
  * Both steps are idempotent: R2 delete of a missing key succeeds, and an index 404 means
  * another request already finished the delete.
@@ -109,7 +128,10 @@ export async function deletePhoto(
   { id, key }: ImageMeta,
 ): Promise<DeletePhotoResult> {
   try {
-    await retry(() => env.IMAGES_BUCKET.delete(key), RETRY_POLICIES.r2Delete);
+    await retry(
+      () => env.IMAGES_BUCKET.delete([key, ...storedVariantKeys(id)]),
+      RETRY_POLICIES.r2Delete,
+    );
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err);
     console.error(`R2 delete failed, index kept for retry: id=${id} key=${key}`, detail);
@@ -117,6 +139,7 @@ export async function deletePhoto(
   }
 
   const removed = await removeImageMeta(env, id);
+  const swept = await sweepStoredVariants(env, id);
   const cache = getEdgeCache();
   // Free-plan Workers allow 50 Cache API calls per request; calls past that fail.
   const targets = [...photoCacheKeys(id, origin), firstPageCacheKey(origin)];
@@ -125,5 +148,6 @@ export async function deletePhoto(
   if (!removed.ok && removed.kind !== 'notFound') {
     return { ok: false, stage: 'index', error: 'Failed to remove index', detail: removed.detail };
   }
+  if (!swept) return { ok: false, stage: 'storage', error: 'Failed to delete resized images' };
   return { ok: true };
 }

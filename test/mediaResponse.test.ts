@@ -6,7 +6,7 @@ import {
 } from '../src/app/mediaResponse';
 import { parseIdBody, parseImageUpdateBody } from '../src/app/parseRequest';
 
-const PUBLIC_IMAGE_CACHE = 'public, max-age=31536000, s-maxage=86400, immutable';
+const PUBLIC_IMAGE_CACHE = 'public, max-age=31536000, s-maxage=3600, immutable';
 
 describe('mediaResponse', () => {
   it('builds immutable image cache headers for transformed responses', () => {

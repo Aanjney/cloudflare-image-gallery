@@ -99,7 +99,11 @@ class FakeEl {
 
 function runGallery(
   fetchImpl: (url: string, init?: RequestInit) => Promise<Response>,
-  opts: { writeText?: (text: string) => Promise<void>; prompt?: (...args: unknown[]) => void } = {},
+  opts: {
+    writeText?: (text: string) => Promise<void>;
+    prompt?: (...args: unknown[]) => void;
+    devicePixelRatio?: number;
+  } = {},
 ) {
   const byId = new Map<string, FakeEl>();
   const bySelector = new Map<string, FakeEl>();
@@ -129,6 +133,7 @@ function runGallery(
     'navigator',
     'matchMedia',
     'innerHeight',
+    'devicePixelRatio',
     'prompt',
     script,
   )(
@@ -143,6 +148,7 @@ function runGallery(
     { clipboard: { writeText: opts.writeText ?? (() => Promise.resolve()) } },
     () => ({ matches: false }),
     VIEWPORT_HEIGHT,
+    opts.devicePixelRatio ?? 1,
     opts.prompt,
   );
   const grid = document.getElementById('grid')!;
@@ -405,17 +411,32 @@ describe('contact email copy', () => {
 });
 
 describe('tile sizes', () => {
-  it('matches the masonry column count at every breakpoint', () => {
+  const tileSizes = async (devicePixelRatio: number) => {
+    const g = runGallery(async () => page(['a'], null), { devicePixelRatio });
+    await new Promise((r) => setTimeout(r, 0));
+    return (g.tileImg(g.tiles()[0]) as unknown as { sizes: string }).sizes;
+  };
+
+  it('describes the real column width at every breakpoint', async () => {
+    expect((await tileSizes(1)).split(', ')).toEqual([
+      '(min-width:1280px) calc((min(100vw,1800px) - 8rem) / 3)',
+      '(min-width:768px) calc((min(100vw,1800px) - 6rem) / 2)',
+      'calc((min(100vw,1800px) - 4rem) / 1)',
+    ]);
+  });
+
+  it('matches the layout the masonry CSS sets', () => {
     const html = buildGalleryHTML('https://example.com/');
-    const sizes = html.match(/img\.sizes = '([^']+)'/)![1].split(',');
-    const columns = [
-      ...html.matchAll(/@media\(min-width:(\d+)px\)\{\.masonry\{column-count:(\d+)\}\}/g),
-    ];
-    expect(columns.length).toBeGreaterThan(0);
-    for (const [, minWidth, count] of columns) {
-      expect(sizes).toContain(`(min-width:${minWidth}px) ${Math.ceil(100 / Number(count))}vw`);
-    }
-    expect(sizes[sizes.length - 1]).toBe('100vw');
+    expect(html.match(/\.masonry\{([^}]+)\}/)![1].replace(/\s/g, '')).toBe(
+      'column-count:1;column-gap:2rem;max-width:1800px;margin:0auto;padding:02rem6rem;',
+    );
+    expect(html).toContain('@media(min-width:768px){.masonry{column-count:2}}');
+    expect(html).toContain('@media(min-width:1280px){.masonry{column-count:3}}');
+  });
+
+  it('keeps full density on 2x screens and caps denser ones at 2x', async () => {
+    expect(await tileSizes(2)).toBe(await tileSizes(1));
+    expect((await tileSizes(3)).split(', ').at(-1)).toBe('calc((min(100vw,1800px) - 4rem) / 1.5)');
   });
 });
 

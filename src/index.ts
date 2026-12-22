@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { httpsRedirect, securityHeaders } from './app/security';
+import { canonicalRedirect, securityHeaders } from './app/security';
 import { registerAdminRoutes } from './routes/admin';
 import { registerGalleryRoutes } from './routes/gallery';
 import { registerMediaRoutes } from './routes/media';
@@ -9,7 +9,7 @@ import type { GalleryApp } from './types';
 const app: GalleryApp = new Hono();
 
 app.use('*', securityHeaders);
-app.use('*', httpsRedirect);
+app.use('*', canonicalRedirect);
 registerAdminRoutes(app);
 registerGalleryRoutes(app);
 registerMediaRoutes(app);

@@ -15,7 +15,8 @@ const meta: ImageMeta = {
 
 const env = {
   IMAGES_BUCKET: {
-    get: async () => ({ body: new ReadableStream(), httpEtag: '"from-r2"', size: 1000 }),
+    get: async (key: string) =>
+      key === meta.key ? { body: new ReadableStream(), httpEtag: '"from-r2"', size: 1000 } : null,
   } as unknown as R2Bucket,
   IMAGE_INDEX: fakeNamespace((request) =>
     new URL(String(request)).pathname === '/meta/img-1'

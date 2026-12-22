@@ -20,6 +20,9 @@ export const GALLERY_GRID_DEFAULT_VARIANT: ImageVariant = {
   format: 'auto',
 };
 
+/** Also the largest grid size. Crawlers get it instead of the originals, which run to tens of megabytes. */
+export const SITEMAP_IMAGE_VARIANT: ImageVariant = { width: 1600, quality: 82, format: 'auto' };
+
 export const GALLERY_GRID_VARIANTS: ImageVariant[] = [
   { width: 240, quality: 75, format: 'auto' },
   { width: 320, quality: 78, format: 'auto' },
@@ -27,7 +30,7 @@ export const GALLERY_GRID_VARIANTS: ImageVariant[] = [
   { width: 720, quality: 80, format: 'auto' },
   GALLERY_GRID_DEFAULT_VARIANT,
   { width: 1200, quality: 80, format: 'auto' },
-  { width: 1600, quality: 82, format: 'auto' },
+  SITEMAP_IMAGE_VARIANT,
 ];
 
 export const ADMIN_THUMB_VARIANT: ImageVariant = {
@@ -115,11 +118,26 @@ export const mediaUrl = (origin: string, id: string): string =>
 export const imageCacheKey = (origin: string, key: ImageVariantKey): string =>
   `${origin}${PUBLIC_PATHS.img}${variantKey(key)}`;
 
+const inEveryFormat = (id: string, sizes: VariantSize[]): ImageVariantKey[] =>
+  sizes.flatMap(({ width, quality }) =>
+    FORMAT_VARIANTS.map((format) => ({ id, width, quality, format })),
+  );
+
 /** Every edge cache key a GET can create for this photo. */
 export const photoCacheKeys = (id: string, origin: string): string[] => {
-  const sizes: VariantSize[] = [ORIGINAL_SIZE, ...ALL_VARIANTS];
-  const imageKeys = sizes.flatMap(({ width, quality }) =>
-    FORMAT_VARIANTS.map((format) => imageCacheKey(origin, { id, width, quality, format })),
+  const imageKeys = inEveryFormat(id, [ORIGINAL_SIZE, ...ALL_VARIANTS]).map((key) =>
+    imageCacheKey(origin, key),
   );
   return [mediaUrl(origin, id), ...new Set(imageKeys)];
 };
+
+/** Where R2 keeps a resized image. */
+export const storedVariantKey = (key: ImageVariantKey): string => `variants/${variantKey(key)}`;
+
+/**
+ * Every resized image R2 can hold for this photo. Original-size output is not stored.
+ * Stored images don't expire, so keep listing a size here after you retire or change it.
+ */
+export const storedVariantKeys = (id: string): string[] => [
+  ...new Set(inEveryFormat(id, ALL_VARIANTS).map(storedVariantKey)),
+];

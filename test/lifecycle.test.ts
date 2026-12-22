@@ -381,8 +381,30 @@ describe('sitemap', () => {
     const xml = await resp.text();
 
     expect(resp.status).toBe(200);
-    expect(xml.match(/<url>/g)).toHaveLength(500);
+    expect(xml.match(/<image:image>/g)).toHaveLength(500);
     expect(w.indexCalls.filter((p) => p.startsWith('/list'))).toHaveLength(1);
+  });
+
+  it('lists the gallery page with resized images and never links an original', async () => {
+    const w = world();
+    await w.seed('s1');
+
+    const xml = await (await w.run('/sitemap.xml')).text();
+
+    expect(xml.match(/<loc>[^<]*<\/loc>/g)).toEqual(['<loc>https://gallery.test/</loc>']);
+    expect(xml).toContain('<lastmod>2024-01-01T00:00:00Z</lastmod>');
+    expect(xml.match(/<image:loc>[^<]*<\/image:loc>/g)).toEqual([
+      '<image:loc>https://gallery.test/img/s1?w=1600&amp;q=82&amp;fmt=auto</image:loc>',
+    ]);
+    expect(xml).toContain('xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"');
+    expect(xml).not.toContain('/media/');
+  });
+
+  it('leaves out lastmod when there are no photos', async () => {
+    const xml = await (await world().run('/sitemap.xml')).text();
+
+    expect(xml).toContain('<loc>https://gallery.test/</loc>');
+    expect(xml).not.toContain('<lastmod>');
   });
 
   it('returns 503 with Retry-After when the index list fails', async () => {

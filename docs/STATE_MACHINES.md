@@ -23,27 +23,28 @@ Invariants:
 - A partial upload is either cleaned up or finished by a retry with the same `uploadId`. The exception is a failed cleanup delete, which is logged and leaves an Orphan.
 - A route answers 404 only when the index says the photo does not exist. An index failure is a 503. The one 500 is a delete whose R2 or index step failed.
 
-| From        | Event                                     | Guard                                                          | To          | Action                                                           |
-| ----------- | ----------------------------------------- | -------------------------------------------------------------- | ----------- | ---------------------------------------------------------------- |
-| Absent      | upload                                    | type, size, `uploadId` and text fields valid, no existing meta | Stored only | `IMAGES_BUCKET.put(key)` with `id = uploadId ?? randomUUID()`    |
-| Absent      | upload                                    | a text field is over its length limit                          | Absent      | 400 `<field> must be a string of at most N characters`           |
-| Absent      | upload                                    | R2 put throws                                                  | Absent      | uncaught, so 500, nothing written                                |
-| any         | upload                                    | `uploadId` meta read fails, not a 404                          | unchanged   | 503 `Index unavailable`                                          |
-| Stored only | index add returns ok                      |                                                                | Live        | warm 4 variants in `waitUntil`, purge the first list page        |
-| Stored only | index add fails                           | includes a throw or a timeout                                  | Absent      | `IMAGES_BUCKET.delete(key)`, 409 `The archive is full`, else 503 |
-| Stored only | the cleanup delete also fails             |                                                                | Orphan      | logs `orphan R2 object after failed index add`                   |
-| Stored only | index add commits but its response throws |                                                                | Index-only  | the cleanup deletes the R2 object, 503 `Index unavailable`       |
-| Live        | upload retry with the same `uploadId`     | meta exists and R2 `head` finds the object                     | Live        | returns the existing meta, writes nothing                        |
-| Index-only  | upload retry with the same `uploadId`     | meta exists, object missing                                    | Stored only | re-puts the object, then the add upserts the meta                |
-| Live        | update                                    | meta exists                                                    | Live        | `/update` merges the trimmed fields, purge the first list page   |
-| Absent      | update                                    | the index answers 404                                          | Absent      | 404 `Not found`                                                  |
-| any         | update                                    | the index call fails, not a 404                                | unchanged   | 503 `Index unavailable`                                          |
-| Live        | delete                                    | R2 delete ok within 3 attempts, index ok or 404                | Absent      | purge 35 cache keys                                              |
-| Live        | delete                                    | R2 delete fails 3 times                                        | Live        | 500 `Failed to delete image file`, index kept, no purge          |
-| Live        | delete                                    | R2 delete ok, index remove fails with a non-404                | Index-only  | purge, 500 `Failed to remove index`                              |
-| Index-only  | delete retry                              |                                                                | Absent      | R2 delete of a missing key succeeds, then the index entry goes   |
-| Absent      | delete                                    | meta read answers 404                                          | Absent      | 404 `Not found`, which the client treats as deleted              |
-| any         | delete                                    | meta read fails, not a 404                                     | unchanged   | 503 `Index unavailable`, the client alerts and keeps the row     |
+| From        | Event                                     | Guard                                                          | To          | Action                                                                          |
+| ----------- | ----------------------------------------- | -------------------------------------------------------------- | ----------- | ------------------------------------------------------------------------------- |
+| Absent      | upload                                    | type, size, `uploadId` and text fields valid, no existing meta | Stored only | `IMAGES_BUCKET.put(key)` with `id = uploadId ?? randomUUID()`                   |
+| Absent      | upload                                    | a text field is over its length limit                          | Absent      | 400 `<field> must be a string of at most N characters`                          |
+| Absent      | upload                                    | R2 put throws                                                  | Absent      | uncaught, so 500, nothing written                                               |
+| any         | upload                                    | `uploadId` meta read fails, not a 404                          | unchanged   | 503 `Index unavailable`                                                         |
+| Stored only | index add returns ok                      |                                                                | Live        | warm 4 variants in `waitUntil`, purge the first list page                       |
+| Stored only | index add fails                           | includes a throw or a timeout                                  | Absent      | `IMAGES_BUCKET.delete(key)`, 409 `The archive is full`, else 503                |
+| Stored only | the cleanup delete also fails             |                                                                | Orphan      | logs `orphan R2 object after failed index add`                                  |
+| Stored only | index add commits but its response throws |                                                                | Index-only  | the cleanup deletes the R2 object, 503 `Index unavailable`                      |
+| Live        | upload retry with the same `uploadId`     | meta exists and R2 `head` finds the object                     | Live        | returns the existing meta, writes nothing                                       |
+| Index-only  | upload retry with the same `uploadId`     | meta exists, object missing                                    | Stored only | re-puts the object, then the add upserts the meta                               |
+| Live        | update                                    | meta exists                                                    | Live        | `/update` merges the trimmed fields, purge the first list page                  |
+| Absent      | update                                    | the index answers 404                                          | Absent      | 404 `Not found`                                                                 |
+| any         | update                                    | the index call fails, not a 404                                | unchanged   | 503 `Index unavailable`                                                         |
+| Live        | delete                                    | R2 delete ok within 3 attempts, index ok or 404                | Absent      | sweep stored variants again, purge 35 cache keys                                |
+| Live        | delete                                    | R2 delete fails 3 times                                        | Live        | 500 `Failed to delete image file`, index kept, no purge                         |
+| Live        | delete                                    | R2 delete ok, index remove fails with a non-404                | Index-only  | purge, 500 `Failed to remove index`                                             |
+| Index-only  | delete retry                              |                                                                | Absent      | R2 delete of a missing key succeeds, then the index entry goes                  |
+| Live        | delete                                    | index entry gone, variant sweep fails 3 times                  | Absent      | purge, 500 `Failed to delete resized images`                                    |
+| Absent      | delete                                    | meta read answers 404                                          | Absent      | sweep stored variants, then 404 `Not found`, which the client treats as deleted |
+| any         | delete                                    | meta read fails, not a 404                                     | unchanged   | 503 `Index unavailable`, the client alerts and keeps the row                    |
 
 ### 2. Index order versus meta keys
 
@@ -111,6 +112,10 @@ Where: the `/media/:id` and `/img/:id` routes in `src/routes/media.ts`, `putWhil
 
 States per cache key: Absent, Filling (a GET missed and will put its response in `waitUntil`) and Cached.
 
+Resized images also live in R2 at `variants/<id>-<width>-<quality>-<format>`. An `/img` edge miss reads that key before the index. A resize stores its output there only when `cf-resized` reports success, so an unresized original is never saved. Original-size output is not stored. `storedVariantKeys` lists all 30 keys.
+
+A delete removes the original and every variant in one R2 call, then the index entry, then the variants again. The second call covers a resize that stored its output and passed its index re-check before the entry went. If that call fails 3 times, the delete answers 500, and a retry sweeps again even though the index now answers 404. Every store and every stored hit also re-checks the index after responding and drops the variant on a 404, so a leftover is served at most once more. An unavailable index drops nothing.
+
 The key set is closed. `/media` keys on `origin + '/media/' + id` and ignores the query. `/img` keys on `origin + '/img/' + id-width-quality-format`. Width and quality snap to a registry size, or to the original size at quality 85, and the key adds the output format. A request outside the registry snaps among the grid, admin and upload variants. The registry has 11 sizes including the original, so `photoCacheKeys` holds 33 image keys and the media key. A delete also purges the first list page (`/api/images?limit=200`). That is 35 Cache API calls, under the free plan's 50 per request. Upload and update purge only the first list page.
 
 Invariants:
@@ -121,7 +126,8 @@ Invariants:
 
 | From    | Event                  | Guard                          | To                   | Action                                                |
 | ------- | ---------------------- | ------------------------------ | -------------------- | ----------------------------------------------------- |
-| Absent  | GET image              | meta found                     | Filling              | read R2, or resize with a 15 s timeout                |
+| Absent  | GET `/img`             | variant stored in R2           | Filling              | serve it without reading the index                    |
+| Absent  | GET image              | meta found                     | Filling              | read R2, or resize with a 15 s timeout, store variant |
 | Absent  | GET image              | meta 404                       | Absent               | 404 `private, no-store`                               |
 | Absent  | GET image              | meta read fails, not a 404     | Absent               | 503 `private, no-store`                               |
 | Absent  | GET `/img`             | resize fails or times out      | Absent               | serve the R2 original as `private, no-store`          |
@@ -133,17 +139,17 @@ Invariants:
 
 ### 6. Admin path rewrite
 
-Where: `rewriteAdminPrefix` and the `/_admin/*` guard in `src/routes/admin.ts`, and `httpsRedirect` and `securityHeaders` in `src/app/security.ts`.
+Where: `rewriteAdminPrefix` and the `/_admin/*` guard in `src/routes/admin.ts`, and `canonicalRedirect` and `securityHeaders` in `src/app/security.ts`.
 
 States per request: Public, Secret-prefix (the path equals `ADMIN_PATH` or starts with `ADMIN_PATH/`), Rewritten (`/_admin/...` and in the `rewrittenRequests` WeakSet) and Direct-admin (`/_admin/...` and not rewritten).
 
-| From          | Event        | Guard                                      | To        | Action                                       |
-| ------------- | ------------ | ------------------------------------------ | --------- | -------------------------------------------- |
-| any           | http request |                                            | redirect  | 301 to https, with the security headers      |
-| Secret-prefix | middleware   | prefix is not `/_admin`                    | Rewritten | new Request, `app.fetch` again               |
-| Direct-admin  | middleware   | prefix is not `/_admin`                    | 404       | `c.notFound()`                               |
-| Direct-admin  | middleware   | prefix is `/_admin`                        | admin     | continue                                     |
-| Public        | middleware   | shares the prefix string but not a segment | Public    | served, so `/media` survives `ADMIN_PATH=/m` |
+| From          | Event       | Guard                                      | To        | Action                                       |
+| ------------- | ----------- | ------------------------------------------ | --------- | -------------------------------------------- |
+| any           | http or www |                                            | redirect  | 301 to https on the bare host                |
+| Secret-prefix | middleware  | prefix is not `/_admin`                    | Rewritten | new Request, `app.fetch` again               |
+| Direct-admin  | middleware  | prefix is not `/_admin`                    | 404       | `c.notFound()`                               |
+| Direct-admin  | middleware  | prefix is `/_admin`                        | admin     | continue                                     |
+| Public        | middleware  | shares the prefix string but not a segment | Public    | served, so `/media` survives `ADMIN_PATH=/m` |
 
 `securityHeaders` runs first and wraps every response, including 304s, 404s and redirects. Every `/_admin/*` response, including auth failures and 404s, is `Cache-Control: private, no-store`.
 
@@ -282,13 +288,13 @@ Ranked by user impact. Every issue below is fixed or accepted in the current cod
 ## Remaining known limits
 
 - **First-page list staleness.** The cached first list page can omit a new photo or keep a deleted one for up to 60 s at the edge, plus 30 s in the browser. A purge clears only the local colo, so other data centers wait out the full window.
-- **Deleted photo in other caches.** The Cache API is per data center, so a purge clears only the colo that ran the delete. Other colos can serve the image for up to 1 day (`s-maxage=86400`). A browser that already viewed it can show it for up to 1 year (`max-age=31536000, immutable`).
+- **Deleted photo in other caches.** The Cache API is per data center, so a purge clears only the colo that ran the delete. Other colos can serve the image for up to 1 hour (`s-maxage=3600`). A browser that already viewed it can show it for up to 1 year (`max-age=31536000, immutable`).
 - **R2 put.** The upload streams the request body into R2 once. The put has no timeout or retry and cannot be aborted. If the isolate dies between the put and the index add, the object becomes an Orphan with no log line.
 - **Lost index-add response.** The cleanup deletes the R2 object and leaves an Index-only entry. A client retry with the same `uploadId` repairs it. Until then the gallery lists a photo whose image returns 404.
 - **Concurrent attempts with one `uploadId`.** A stall abort does not stop the server request, so a retry can run beside it. Both write the same key and upsert the same meta, so they normally converge. A failed add in one can still delete the object the other just wrote (inferred).
 - **Cursor fallback.** If all 5 anchor ids are deleted between pages, or an anchor is re-added by an upload retry, the cursor falls back to a position. The gallery hides repeats by id. The admin table and backfill do not dedupe.
 - **JWKS cold isolate.** With no cached key set, admin requests fail with 401 during an Access certs outage. One request every 30 s refetches, with up to 3 attempts of 3 s each.
-- **Index outage.** Stats, list, update, upload, `/media` and `/img` return an uncached 503 `Index unavailable` when the index fails after retries. The sitemap returns 503 with `Retry-After: 60`. Only a delete whose R2 or index step fails returns 500.
+- **Index outage.** Stats, list, update, upload, `/media` and unstored `/img` sizes return an uncached 503 `Index unavailable` when the index fails after retries. The sitemap returns 503 with `Retry-After: 60`. Only a delete whose R2 or index step fails returns 500.
 - **Archive cap.** The index holds at most `LIST_LIMITS.maxPhotos` (5000) photos. A 409 tells the admin to delete photos first.
 - **Theme and sidebar.** An unset theme follows the system preference only at load, not a later change. An outside click does not close the open sidebar.
 - **Gallery partial failure.** If a later page fails after all retries, the gallery keeps what it showed and gives no message.

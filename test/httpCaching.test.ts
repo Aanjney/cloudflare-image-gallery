@@ -5,7 +5,7 @@ import type { Env } from '../src/types';
 import { FakeCache, ORIGIN, fakeNamespace } from './support/fakes';
 
 const ONE_YEAR = 31536000;
-const ONE_DAY = 86400;
+const ONE_HOUR = 3600;
 
 const meta = (partial: Partial<ImageMeta> = {}): ImageMeta => ({
   id: 'img-1',
@@ -42,16 +42,20 @@ const makeIndex = () => {
 const makeEnv = (index: ReturnType<typeof makeIndex>) =>
   ({
     IMAGES_BUCKET: {
-      get: vi.fn(async () => ({
-        body: new ReadableStream({
-          start(controller) {
-            controller.enqueue(new Uint8Array([1, 2, 3]));
-            controller.close();
-          },
-        }),
-        httpEtag: '"r2-etag"',
-        size: 3,
-      })),
+      get: vi.fn(async (key: string) =>
+        key.startsWith('variants/')
+          ? null
+          : {
+              body: new ReadableStream({
+                start(controller) {
+                  controller.enqueue(new Uint8Array([1, 2, 3]));
+                  controller.close();
+                },
+              }),
+              httpEtag: '"r2-etag"',
+              size: 3,
+            },
+      ),
       put: vi.fn(async () => ({})),
       delete: vi.fn(async () => {}),
     } as unknown as R2Bucket,
@@ -175,13 +179,13 @@ describe('HTTP caching', () => {
         expect(cc.has('stale-while-revalidate')).toBe(false);
       });
 
-      it(`bounds how long the edge keeps ${name} responses to one day`, async () => {
+      it(`bounds how long the edge keeps ${name} responses to one hour`, async () => {
         const sMaxAge = Number(
           directives(await get(path, { accept: 'image/avif' })).get('s-maxage'),
         );
 
         expect(sMaxAge).toBeGreaterThan(0);
-        expect(sMaxAge).toBeLessThanOrEqual(ONE_DAY);
+        expect(sMaxAge).toBeLessThanOrEqual(ONE_HOUR);
       });
 
       it(`keeps the year-long browser lifetime on ${name} 304 responses`, async () => {
