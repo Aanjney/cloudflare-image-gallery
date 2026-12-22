@@ -20,6 +20,8 @@ export const RETRY_POLICIES = {
   // No timeout: an abandoned write can still land after we give up.
   indexWrite: { attempts: 2, ...BACKOFF },
   r2Read: { attempts: 2, timeoutMs: 5000, ...BACKOFF },
+  // One quick try: a resize can still produce the image.
+  storedVariantRead: { attempts: 1, timeoutMs: 2000, ...BACKOFF },
   r2Delete: { attempts: 3, ...BACKOFF },
   jwks: { attempts: 3, timeoutMs: 3000, ...BACKOFF },
 } satisfies Record<string, RetryPolicy>;

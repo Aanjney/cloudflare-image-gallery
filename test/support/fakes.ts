@@ -74,14 +74,16 @@ export const indexWorld = () => {
   };
 
   const r2 = new Map<string, Uint8Array>();
+  const r2Types = new Map<string, string | undefined>();
   const r2Puts: string[] = [];
   let r2DeleteCalls = 0;
   let deleteFailures = 0;
   let getHold: Promise<void> | null = null;
   const bucket = {
-    async put(key: string) {
+    async put(key: string, body: BodyInit, options?: R2PutOptions) {
       r2Puts.push(key);
-      r2.set(key, new Uint8Array([1, 2, 3]));
+      r2.set(key, new Uint8Array(await new Response(body).arrayBuffer()));
+      r2Types.set(key, (options?.httpMetadata as R2HTTPMetadata | undefined)?.contentType);
       return {};
     },
     async head(key: string) {
@@ -104,15 +106,16 @@ export const indexWorld = () => {
         }),
         httpEtag: '"e"',
         size: bytes.length,
+        httpMetadata: { contentType: r2Types.get(key) },
       };
     },
-    async delete(key: string) {
+    async delete(keys: string | string[]) {
       r2DeleteCalls++;
       if (deleteFailures > 0) {
         deleteFailures--;
         throw new Error('R2 delete failed');
       }
-      r2.delete(key);
+      for (const key of [keys].flat()) r2.delete(key);
     },
   };
 

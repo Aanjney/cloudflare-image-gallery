@@ -14,7 +14,7 @@ import {
   UPLOAD_EXTENSIONS,
   UPLOAD_FORMAT_LABEL,
 } from '../domain/uploadPolicy';
-import { deletePhoto, updatePhoto, uploadPhoto } from '../photos/lifecycle';
+import { deletePhoto, sweepStoredVariants, updatePhoto, uploadPhoto } from '../photos/lifecycle';
 import type { Env, GalleryApp } from '../types';
 import { indexFailureResponse } from './errors';
 
@@ -125,7 +125,12 @@ export const registerAdminRoutes = (app: GalleryApp) => {
     const { id } = parsed.data;
 
     const found = await getImageMeta(c.env, id);
-    if (!found.ok) return indexFailureResponse(found);
+    if (!found.ok) {
+      if (found.kind === 'notFound' && !(await sweepStoredVariants(c.env, id))) {
+        return c.json({ ok: false, error: 'Failed to delete resized images', id }, 500);
+      }
+      return indexFailureResponse(found);
+    }
 
     const result = await deletePhoto(c.env, new URL(c.req.url).origin, found.data);
     if (!result.ok) {

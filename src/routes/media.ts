@@ -1,5 +1,5 @@
 import { getEdgeCache, putWhileIndexed } from '../app/cache';
-import { PRIVATE_NO_STORE } from '../app/cacheControl';
+import { IMAGE_EDGE_TTL_SECONDS, PRIVATE_NO_STORE } from '../app/cacheControl';
 import {
   buildR2ImageResponse,
   buildTransformedImageResponse,
@@ -15,6 +15,7 @@ import {
   imageCacheKey,
   mediaUrl,
   snapVariant,
+  storedVariantKey,
   variantKey,
 } from '../domain/imageVariants';
 import type { Env, GalleryApp } from '../types';
@@ -35,6 +36,34 @@ const RESIZE_TIMEOUT_MS = 15000;
 
 const getR2Object = (env: Env, key: string) =>
   retry(() => env.IMAGES_BUCKET.get(key), { ...RETRY_POLICIES.r2Read, label: 'R2 get' });
+
+const getStoredVariant = (env: Env, key: string) =>
+  retry(() => env.IMAGES_BUCKET.get(key), {
+    ...RETRY_POLICIES.storedVariantRead,
+    label: 'R2 variant get',
+  }).catch(() => null);
+
+/** Cloudflare sets this on real resizes. Without it the body can be the full original. */
+const wasResized = (resp: Response) =>
+  resp.headers.get('cf-resized')?.startsWith('internal=ok') ?? false;
+
+/** Runs after every store and every stored hit, so a copy that outlives its photo is served at most once more. */
+const dropVariantIfDeleted = async (env: Env, id: string, key: string) => {
+  const found = await getImageMeta(env, id);
+  if (found.ok || found.kind !== 'notFound') return;
+  await retry(() => env.IMAGES_BUCKET.delete(key), RETRY_POLICIES.r2Delete);
+};
+
+const storeVariant = async (env: Env, id: string, key: string, resp: Response) => {
+  try {
+    await env.IMAGES_BUCKET.put(key, await resp.arrayBuffer(), {
+      httpMetadata: { contentType: resp.headers.get('Content-Type') ?? undefined },
+    });
+    await dropVariantIfDeleted(env, id, key);
+  } catch (err) {
+    console.error(`could not store resized image: key=${key}`, err);
+  }
+};
 
 const stillIndexed = (env: Env, id: string) => async () => (await getImageMeta(env, id)).ok;
 
@@ -74,11 +103,41 @@ export const registerMediaRoutes = (app: GalleryApp) => {
     const format = c.req.query('fmt') === 'webp' ? 'webp' : formatPref(c.req.header('accept'));
     const origin = new URL(c.req.url).origin;
 
-    const edgeKey = new Request(imageCacheKey(origin, { id, width, quality, format }));
+    const variant = { id, width, quality, format };
+    const edgeKey = new Request(imageCacheKey(origin, variant));
     const cached = await cache.match(edgeKey);
     const ifNoneMatch = c.req.header('if-none-match');
     if (cached) {
       return notModifiedIfMatch(ifNoneMatch, cached.headers.get('ETag'), NEGOTIATED_VARY) ?? cached;
+    }
+
+    const etag = `"v-${variantKey(variant)}"`;
+    const respond = (upstream: Response) => {
+      const resp = buildTransformedImageResponse(upstream, etag);
+      c.executionCtx.waitUntil(
+        putWhileIndexed(cache, edgeKey, resp.clone(), stillIndexed(c.env, id)),
+      );
+      return resp;
+    };
+
+    const storedKey = width ? storedVariantKey(variant) : null;
+    const stored = storedKey && (await getStoredVariant(c.env, storedKey));
+    if (stored) {
+      c.executionCtx.waitUntil(
+        dropVariantIfDeleted(c.env, id, storedKey).catch((err) =>
+          console.error(`could not drop resized image: key=${storedKey}`, err),
+        ),
+      );
+      const notModified = notModifiedIfMatch(ifNoneMatch, etag, NEGOTIATED_VARY);
+      if (notModified) {
+        c.executionCtx.waitUntil(stored.body.cancel());
+        return notModified;
+      }
+      const headers = {
+        'Content-Type': stored.httpMetadata?.contentType ?? `image/${format}`,
+        'Content-Length': String(stored.size),
+      };
+      return respond(new Response(stored.body, { headers }));
     }
 
     const found = await getImageMeta(c.env, id);
@@ -88,7 +147,6 @@ export const registerMediaRoutes = (app: GalleryApp) => {
     const effectiveWidth = width && Math.min(width, meta.width || width);
     const rendered = variantKey({ id, width: effectiveWidth, quality, format });
 
-    const etag = `"v-${rendered}"`;
     const notModified = notModifiedIfMatch(ifNoneMatch, etag, NEGOTIATED_VARY);
     if (notModified) return notModified;
 
@@ -97,7 +155,7 @@ export const registerMediaRoutes = (app: GalleryApp) => {
       cf: {
         image: { width: effectiveWidth, quality, format },
         cacheEverything: true,
-        cacheTtl: 86400,
+        cacheTtl: IMAGE_EDGE_TTL_SECONDS,
         cacheKey: `img-${rendered}`,
       },
     }).catch(() => null);
@@ -110,10 +168,10 @@ export const registerMediaRoutes = (app: GalleryApp) => {
       return fallback;
     }
 
-    const final = buildTransformedImageResponse(resp, etag);
-    c.executionCtx.waitUntil(
-      putWhileIndexed(cache, edgeKey, final.clone(), stillIndexed(c.env, id)),
-    );
+    const final = respond(resp);
+    if (storedKey && wasResized(resp)) {
+      c.executionCtx.waitUntil(storeVariant(c.env, id, storedKey, final.clone()));
+    }
     return final;
   });
 };

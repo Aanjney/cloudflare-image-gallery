@@ -19,12 +19,12 @@ class FakeImagesBucket {
     return null;
   }
 
-  async delete(key: string) {
+  async delete(keys: string | string[]) {
     if (this.deleteFailures > 0) {
       this.deleteFailures--;
       throw new Error('R2 delete failed');
     }
-    this.deleteKeys.push(key);
+    this.deleteKeys.push(...[keys].flat());
   }
 }
 

@@ -83,6 +83,7 @@ test/
   retry.test.ts
   routes.test.ts
   security.test.ts
+  storedVariants.test.ts
   support/fakes.ts      Shared fakes: DO storage, Cache API, in-memory R2
 docs/STATE_MACHINES.md  State machines, fixed issues and known limits
 ```
@@ -177,7 +178,8 @@ If the index is down, the admin stats, update, upload and list calls answer 503 
 
 ## Caching
 
-- Images from `/media/:id` and `/img/:id` are sent with `max-age` of 1 year and `s-maxage` of 1 day. Image URLs never change bytes.
+- Images from `/media/:id` and `/img/:id` are sent with `max-age` of 1 year and `s-maxage` of 1 hour. Image URLs never change bytes.
+- The first request for a size resizes the photo and saves the result in the same R2 bucket under `variants/`. Later edge misses read that small file, so they skip the resize and don't wait for the index. Requests without `w` are not saved. A delete removes every saved size.
 - The gallery's first list page, `/api/images?limit=200`, is cached for 60 s at the edge and 30 s in the browser. Other list pages are not edge-cached, and search results are `private, no-store`.
 - `www.` requests redirect to the bare host, so the two hosts share one set of cache entries. Route both hosts to the Worker, or remove `canonicalRedirect` in `src/app/security.ts` if you serve only `www`.
 - The gallery page `/` is `no-cache`, so browsers revalidate on every visit.
@@ -186,7 +188,7 @@ If the index is down, the admin stats, update, upload and list calls answer 503 
 
 ## Known limitations
 
-- Deleting a photo purges the edge cache only in the data center that handled the delete. Other data centers can serve their copy for up to 1 day. Browsers that already loaded it can keep it for a year.
+- Deleting a photo purges the edge cache only in the data center that handled the delete. Other data centers can serve their copy for up to 1 hour. Browsers that already loaded it can keep it for a year.
 - The photo list has the same problem. Uploads, edits and deletes purge the cached first page only in the local data center, so other data centers can show a stale list for up to 60 seconds.
 - Search loads and scans every image's metadata on each request. That is fine for a personal gallery but does not scale.
 - The index holds at most 5,000 images (`LIST_LIMITS.maxPhotos` in `src/domain/contract.ts`). Uploads past that fail with a 409.
