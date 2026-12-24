@@ -52,16 +52,20 @@ export function emitBrowserFetchHelper(): string {
 
 /**
  * Calls onPage with each page's items. Resolves after the last page, a repeated cursor, or an
- * error. Needs emitBrowserFetchHelper() in the same script.
+ * error. A `firstPage` that came with the HTML replaces the first request. Needs
+ * emitBrowserFetchHelper() in the same script.
  */
 export function emitBrowserPageWalker(): string {
-  return `  function forEachImagePage(firstUrl, onPage, onError, init) {
+  return `  function forEachImagePage(firstUrl, onPage, onError, init, firstPage) {
     var seen = {};
-    function load(url) {
+    function request(url) {
       return fetchWithRetry(url, init, { attempts: 3, timeoutMs: 10000 }).then(function(r){
         if (!r.ok) throw new Error('Image list request failed: HTTP ' + r.status);
         return r.json();
-      }).then(function(d){
+      });
+    }
+    function load(url, ready) {
+      return (ready ? Promise.resolve(ready) : request(url)).then(function(d){
         onPage(d.items || []);
         var cursor = d.cursor;
         if (!cursor || seen[cursor]) return;
@@ -71,6 +75,6 @@ export function emitBrowserPageWalker(): string {
         if (onError) onError(err);
       });
     }
-    return load(firstUrl);
+    return load(firstUrl, firstPage);
   }`;
 }

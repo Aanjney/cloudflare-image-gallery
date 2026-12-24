@@ -20,7 +20,7 @@ export const LIST_LIMITS = {
   maxPhotos: 5000,
 } as const;
 
-/** The gallery's first request. It is preloaded by the page and edge-cached, so every use must match exactly. */
+/** The gallery's first request. The page inlines its answer and shares its edge cache entry, so every use must match exactly. */
 export const GALLERY_FIRST_PAGE_PATH = `${PUBLIC_PATHS.images}?limit=200`;
 
 export const firstPageCacheKey = (origin: string): string => origin + GALLERY_FIRST_PAGE_PATH;

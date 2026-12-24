@@ -216,6 +216,61 @@ describe('HTTP caching', () => {
     it('tells browsers to revalidate the page on every visit', async () => {
       expect(directives(await get('/')).get('no-cache')).toBe(true);
     });
+
+    it('carries the first page of photos, from the same edge entry as the API', async () => {
+      const html = await (await get('/')).text();
+      expect(html).toContain('"id":"img-1"');
+      await (await get('/api/images?limit=200')).text();
+      await (await get('/')).text();
+      expect(listCalls()).toBe(1);
+    });
+  });
+
+  describe('gallery HTML without the index', () => {
+    const htmlWith = async (index: () => Promise<Response>) => {
+      const env = { ...makeEnv(makeIndex()), IMAGE_INDEX: fakeNamespace(index) };
+      const ctx = { waitUntil() {}, passThroughOnException() {} } as unknown as ExecutionContext;
+      return app.fetch(new Request('https://gallery.test/'), env, ctx);
+    };
+    const expectRequestingPage = (html: string) => {
+      expect(html).toContain('const FIRST_PAGE = null;');
+      expect(html.trimEnd().endsWith('</html>')).toBe(true);
+    };
+
+    it('sends a complete page that requests the list itself when the index fails', async () => {
+      expectRequestingPage(
+        await (await htmlWith(async () => new Response('down', { status: 500 }))).text(),
+      );
+    });
+
+    it('sends the title at once and stops waiting for a hung index after 4 seconds', async () => {
+      vi.useFakeTimers();
+      try {
+        const resp = await htmlWith(() => new Promise<Response>(() => {}));
+        const reader = resp.body!.getReader();
+        const decoder = new TextDecoder();
+        expect(decoder.decode((await reader.read()).value)).toContain('<h1>');
+        const tail = reader.read();
+        await vi.advanceTimersByTimeAsync(4000);
+        expectRequestingPage(decoder.decode((await tail).value));
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
+  describe('fonts', () => {
+    it('serves every preloaded font as immutable woff2', async () => {
+      const html = await (await get('/')).text();
+      const urls = [...html.matchAll(/href="([^"]+)" as="font"/g)].map((m) => m[1]);
+      expect(urls).toHaveLength(2);
+      for (const url of urls) {
+        const resp = await get(url);
+        expect(resp.headers.get('Content-Type')).toBe('font/woff2');
+        expect(directives(resp).get('immutable')).toBe(true);
+        expect(new TextDecoder().decode((await resp.arrayBuffer()).slice(0, 4))).toBe('wOF2');
+      }
+    });
   });
 
   describe('photo list edge cache', () => {

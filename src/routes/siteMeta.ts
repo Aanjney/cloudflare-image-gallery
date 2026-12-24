@@ -2,6 +2,7 @@ import { FAVICON_SVG } from '../favicon';
 import { listImages } from '../do/client';
 import { LIST_LIMITS } from '../domain/contract';
 import { SITEMAP_IMAGE_VARIANT, imagePath } from '../domain/imageVariants';
+import { FONTS, FONT_PATH } from '../pages/gallery/fonts';
 import type { GalleryApp } from '../types';
 
 const faviconHeaders = {
@@ -13,6 +14,15 @@ export const registerSiteMetaRoutes = (app: GalleryApp) => {
   app.get('/favicon.svg', () => new Response(FAVICON_SVG, { headers: faviconHeaders }));
 
   app.get('/favicon.ico', (c) => c.redirect('/favicon.svg', 301));
+
+  for (const [name, bytes] of Object.entries(FONTS)) {
+    app.get(FONT_PATH + name, (c) =>
+      c.body(bytes, 200, {
+        'Content-Type': 'font/woff2',
+        'Cache-Control': 'public, max-age=31536000, immutable',
+      }),
+    );
+  }
 
   app.get('/robots.txt', (c) =>
     c.text(

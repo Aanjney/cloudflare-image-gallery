@@ -230,29 +230,31 @@ Invariant: after each render, `editingId` is non-null exactly when its row is on
 | Deleting | ok or 404                              |                       | removed  | `renderManage()`                                        |
 | Deleting | other failure, including a 503         |                       | View     | alert, re-enable                                        |
 
-### 10. Gallery loader and carousel
+### 10. Gallery loader and viewer
 
 Where: `src/pages/gallery/script.ts`, with the page walker from `emitBrowserPageWalker` in `src/pages/shared/script.ts`.
 
+The first page usually arrives inside the HTML, and then the walker makes no first request. Without it, the walker requests it from the API.
+
 Loader states: Loading first page, Appending (the next page is in flight), Done, Empty, Error-empty and Error-partial. The chain stops at the first rejection, so no page arrives after an error.
 
-| From          | Event                                   | Guard           | To                           | Action                                     |
-| ------------- | --------------------------------------- | --------------- | ---------------------------- | ------------------------------------------ |
-| Loading first | page ok                                 | cursor          | Appending                    | drop seen ids, shuffle, append             |
-| Loading first | page ok                                 | no cursor       | Done or Empty                | message when empty                         |
-| Appending     | page ok                                 | cursor not seen | Appending                    | drop seen ids, append, refresh the counter |
-| Appending     | page ok                                 | cursor seen     | Done                         | stop                                       |
-| any           | non-ok, JSON error or 3 failed attempts |                 | Error-empty or Error-partial | message only when nothing rendered         |
+| From          | Event                                   | Guard           | To                           | Action                                      |
+| ------------- | --------------------------------------- | --------------- | ---------------------------- | ------------------------------------------- |
+| Loading first | page ok                                 | cursor          | Appending                    | drop seen ids, shuffle, lay out the rolls   |
+| Loading first | page ok                                 | no cursor       | Done or Empty                | message when empty                          |
+| Appending     | page ok                                 | cursor not seen | Appending                    | same, and refresh the open viewer's counter |
+| Appending     | page ok                                 | cursor seen     | Done                         | stop                                        |
+| any           | non-ok, JSON error or 3 failed attempts |                 | Error-empty or Error-partial | message only when nothing rendered          |
 
-The carousel is Closed (`carousel.open` is false) or Open at index i (`currentIndex`). `currentIndex` is not reset on close. A stale `decode()` result is ignored by the `currentIndex !== idx` check.
+The viewer is Closed (`carousel.open` is false) or Open at a photo (`currentId`). It holds an id, not an index, because a later page can add photos to any roll and move the open photo. A stale `decode()` result is ignored by the `currentId !== item.id` check.
 
-| From      | Event                            | Guard    | To                    | Action                                  |
-| --------- | -------------------------------- | -------- | --------------------- | --------------------------------------- |
-| Closed    | tile click or Enter              | id found | Open at i             | `showModal`, lock scroll                |
-| Open at i | Right, Next or swipe left        |          | Open at (i+1) mod n   | wraps at the last loaded item           |
-| Open at i | Left, Prev or swipe right        |          | Open at (i-1+n) mod n | wraps at 0                              |
-| Open at i | page appended                    |          | Open at i             | `n` grows, `updateMeta` shows the total |
-| Open      | Escape, close button or backdrop |          | Closed                | restore scroll and focus                |
+| From   | Event                                  | To                       | Action                                                  |
+| ------ | -------------------------------------- | ------------------------ | ------------------------------------------------------- |
+| Closed | frame click or Enter, shutter button   | Open at that photo       | `showModal`, lock scroll                                |
+| Open   | Right, Next or swipe left              | Open at the next photo   | wraps at the last loaded photo                          |
+| Open   | Left, Prev or swipe right              | Open at the photo before | wraps at the first                                      |
+| Open   | page appended                          | Open at the same photo   | `showDetails` shows the new position and total          |
+| Open   | Escape, close button or the empty area | Closed                   | unlock scroll, scroll to and focus the photo shown last |
 
 ### 11. Theme and admin sidebar
 
@@ -277,7 +279,7 @@ Ranked by user impact. Every issue below is fixed or accepted in the current cod
 | 9   | Admin read lists through the browser-cacheable public endpoint | Stale rows for 30 s after a mutation                    | fixed                                       | `galleryClient.test.ts` `page walker`, `adminClient.test.ts`                                                     |
 | 10  | Theme applied after first paint, with no system default        | Dark flash for light users                              | fixed                                       | `galleryClient.test.ts` `theme bootstrap`                                                                        |
 | 11  | Backfill cancel had no distinct state                          | Misleading label and alert                              | fixed                                       | `adminClient.test.ts` `admin backfill`                                                                           |
-| 12  | Carousel counter missed appended pages                         | Wrong total shown                                       | fixed                                       | `galleryClient.test.ts` `carousel while pages append`                                                            |
+| 12  | Carousel counter missed appended pages                         | Wrong total shown                                       | fixed                                       | `galleryClient.test.ts` `viewer`                                                                                 |
 | 13  | Sidebar ignored resize and Escape                              | Stale overlay and `aria-expanded`                       | fixed                                       | `adminClient.test.ts` `admin sidebar`                                                                            |
 | 14  | Admin prefix match had no segment boundary                     | Public routes 404 under some `ADMIN_PATH` values        | fixed                                       | `lifecycle.test.ts` `admin path boundary`                                                                        |
 | 15  | JWKS had no stale fallback when a refetch failed               | Admin locked out during an Access certs outage          | fixed                                       | `security.test.ts` `Access JWKS cache`                                                                           |

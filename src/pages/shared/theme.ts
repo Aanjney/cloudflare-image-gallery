@@ -27,9 +27,12 @@ export function emitThemeBootstrap(colors: ThemeColors): string {
 })();</script>`;
 }
 
-/** Defines `initThemeToggle()`, which syncs the toggle to the data-theme the bootstrap set. */
+/**
+ * Defines `initThemeToggle(animate)`, which syncs the toggle to the data-theme the bootstrap set.
+ * `animate`, if given, gets the function that applies a clicked theme and must call it.
+ */
 export function emitThemeToggle(colors: ThemeColors): string {
-  return `  function initThemeToggle() {
+  return `  function initThemeToggle(animate) {
     var html = document.documentElement;
     var toggle = document.getElementById('${THEME_TOGGLE_ID}');
     var themeMeta = document.querySelector('meta[name="theme-color"]');
@@ -42,7 +45,8 @@ export function emitThemeToggle(colors: ThemeColors): string {
     applyTheme(html.getAttribute('data-theme') === 'light' ? 'light' : 'dark');
     toggle.addEventListener('click', function(){
       var next = html.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
-      applyTheme(next);
+      if (animate) animate(function(){ applyTheme(next); });
+      else applyTheme(next);
       try { localStorage.setItem('${THEME_KEY}', next); } catch (e) {}
     });
   }`;
