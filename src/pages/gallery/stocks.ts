@@ -91,6 +91,7 @@ export const STOCKS: Stock[] = [
     name: 'Vision3',
     maker: 'Panchrome',
     iso: '250D',
+    photo: ROLL_PHOTOS.panchrome,
   },
   // The index holds three spellings of this one.
   {

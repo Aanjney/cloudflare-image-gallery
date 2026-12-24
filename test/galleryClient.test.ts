@@ -500,7 +500,7 @@ describe('film roll photos', () => {
     await settle();
     const srcs = (selector: string) => g.$$(selector).map((img) => img.getAttribute('src'));
     const expected = ['/objects/kodak-gold-v1.webp', '/objects/unlabelled-v1.webp'];
-    expect(srcs('.roll-info img')).toEqual(expected);
+    expect(srcs('.roll-head img')).toEqual(expected);
     expect(srcs('#dockRolls img')).toEqual(expected);
   });
 });
@@ -639,6 +639,18 @@ describe('contact sheet', () => {
     toggle.click();
     expect(g.$('body').classList.contains('sheet')).toBe(false);
     expect(toggle.getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('goes to the first roll when pressed from the footer, below every photo', async () => {
+    const g = runGallery(noFetch, { firstPage: list(photos('a', 3)) });
+    await settle();
+    const box = { top: -900, bottom: -100, left: 0, right: 0, width: 0, height: 800 };
+    for (const node of [...g.$$('.frame'), g.$('#gallery')])
+      node.getBoundingClientRect = () => box as DOMRect;
+    const scrolled = vi.fn();
+    g.$('#gallery').scrollIntoView = scrolled;
+    g.$('#sheetToggle').click();
+    expect(scrolled).toHaveBeenCalledOnce();
   });
 });
 

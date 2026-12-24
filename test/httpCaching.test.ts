@@ -283,6 +283,13 @@ describe('HTTP caching', () => {
     });
   });
 
+  it('credits the authors of the film roll photos on a page the gallery links to', async () => {
+    const html = await (await get('/')).text();
+    expect(html).toContain('href="/credits"');
+    const credits = await (await get('/credits')).text();
+    for (const author of ['El Grafo', 'DYVER', 'Runner1616']) expect(credits).toContain(author);
+  });
+
   describe('photo list edge cache', () => {
     const FIRST_PAGE = '/api/images?limit=200';
 

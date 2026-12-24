@@ -1,4 +1,4 @@
-import { photoUrl } from './photos';
+import { CREDITS_PATH, photoUrl } from './photos';
 import { HOUSE_TONE } from './stocks';
 
 export const ID = {
@@ -54,9 +54,6 @@ export const ICON = {
 /** A Canon Prima Super 130, the camera behind the photos. The lens and flash light up over the photo. */
 const CAMERA = `<img src="${photoUrl('camera-in-hands-v1.webp')}" width="1240" height="649" loading="lazy" alt="" /><span class="cam-lens"></span><span class="cam-flash"></span>`;
 
-const credit = (file: string, title: string) =>
-  `<a href="https://commons.wikimedia.org/wiki/File:${file}">${title}</a>`;
-
 export function buildGalleryBody(): string {
   return `<a href="#${ID.grid}" class="skip-link">Skip to photos</a>
 
@@ -74,17 +71,6 @@ export function buildGalleryBody(): string {
 
 <main id="${ID.grid}" tabindex="-1"></main>
 
-<div class="dock" role="group" aria-label="Gallery controls">
-  <div class="dock-rolls" id="${ID.dockRolls}"></div>
-  <button type="button" id="${ID.sheetToggle}" disabled aria-pressed="false" aria-label="Contact sheet" title="Contact sheet">${ICON.sheet}</button>
-  <button type="button" id="${ID.mailToggle}" popovertarget="${ID.mail}" aria-label="Contact">${ICON.mail}</button>
-  <button type="button" id="themeToggle" disabled aria-label="Toggle light/dark mode">${ICON.bulb}</button>
-  <span class="dock-count" id="${ID.dockCount}" aria-hidden="true">S</span>
-</div>
-<div class="mail" id="${ID.mail}" popover aria-label="Contact">
-  <a href="mailto:${CONTACT_EMAIL}">${ICON.mail}Write to me</a>
-  <button type="button" id="${ID.copyEmail}" disabled>${ICON.copy}<span id="${ID.copyLabel}" aria-live="polite">Copy address</span></button>
-</div>
 <div class="loupe" id="${ID.loupe}" aria-hidden="true"><img alt="" /></div>
 
 <dialog class="carousel" id="${ID.carousel}" aria-label="Photo viewer" data-tone="${HOUSE_TONE}">
@@ -107,8 +93,19 @@ export function buildGalleryBody(): string {
   <div class="end-strip">
   <p class="hint" aria-hidden="true">Press the shutter. <span id="${ID.shotsLeft}">36</span> left</p>
   <p class="unseen" id="${ID.printed}" aria-live="polite"></p>
-  <p class="end-legal"><span>A project by Aanjney</span> <span>&copy; ${new Date().getFullYear()}</span></p>
-  <p class="credits">Film roll photos, cut out: ${credit('Kodak_ColorPlus_200_135_film_cartridge_and_box.jpg', 'ColorPlus')} and ${credit('Kodak_Ultramax_400_135_film_cartridge_and_box_(02).jpg', 'Ultramax')} by El Grafo, ${credit('Kodak_Gold_200.jpg', 'Gold')} by DYVER, <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>. ${credit('Leica_Contax_cartridges.jpg', 'Unlabelled roll')} by Runner1616, <a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>.</p>
+  <p class="end-legal"><span>A project by Aanjney</span> <a href="${CREDITS_PATH}" title="Photo credits">&copy; ${new Date().getFullYear()}<span class="unseen">, photo credits</span></a></p>
   </div>
-</footer>`;
+</footer>
+
+<div class="dock" role="group" aria-label="Gallery controls">
+  <div class="dock-rolls" id="${ID.dockRolls}"></div>
+  <button type="button" id="${ID.sheetToggle}" disabled aria-pressed="false" aria-label="Contact sheet" title="Contact sheet">${ICON.sheet}</button>
+  <button type="button" id="${ID.mailToggle}" popovertarget="${ID.mail}" aria-label="Contact">${ICON.mail}</button>
+  <button type="button" id="themeToggle" disabled aria-label="Toggle light/dark mode">${ICON.bulb}</button>
+  <span class="dock-count" id="${ID.dockCount}" aria-hidden="true">S</span>
+</div>
+<div class="mail" id="${ID.mail}" popover aria-label="Contact">
+  <a href="mailto:${CONTACT_EMAIL}">${ICON.mail}Write to me</a>
+  <button type="button" id="${ID.copyEmail}" disabled>${ICON.copy}<span id="${ID.copyLabel}" aria-live="polite">Copy address</span></button>
+</div>`;
 }

@@ -162,7 +162,6 @@ ${emitThemeToggle(THEME_COLORS)}
     roll = {
       name,
       label: stock ? [stock.maker, stock.name, stock.iso].join(' ') : name,
-      maker: stock ? stock.maker + ' ISO ' + stock.iso : '',
       photo: (stock && stock.photo) || ${JSON.stringify(ROLL_PHOTOS.unlabelled)},
       tone: stock ? stock.tone : SPARE_TONES[spares % SPARE_TONES.length],
       rank: stock ? STOCKS.indexOf(stock) : STOCKS.length,
@@ -192,10 +191,9 @@ ${emitThemeToggle(THEME_COLORS)}
     order = rolls.flatMap((roll) => roll.places.flatMap((place) => place.items));
   }
 
-  const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
 
   function rollPhoto(roll) {
-    const img = el('img', roll.photo.width > 300 ? 'can wide' : 'can');
+    const img = el('img', 'can');
     img.width = roll.photo.width;
     img.height = 300;
     img.src = roll.photo.src;
@@ -210,7 +208,6 @@ ${emitThemeToggle(THEME_COLORS)}
     const head = el('div', 'roll-head');
     const title = el('h2', '', roll.name);
     title.style.setProperty('--len', Math.max(roll.name.length, 6));
-    const info = el('div', 'roll-info');
     const open = el('button', 'roll-open');
     open.type = 'button';
     open.innerHTML = ${JSON.stringify(ICON.carousel)};
@@ -220,8 +217,7 @@ ${emitThemeToggle(THEME_COLORS)}
       const first = playlistOf(roll)[0];
       launch(first, { roll, focus: open });
     });
-    info.append(rollPhoto(roll), (roll.info = el('p')), open);
-    head.append(title, info);
+    head.append(rollPhoto(roll), title, open);
     roll.wall = el('div', 'wall');
     section.append(head, roll.wall);
     roll.section = section;
@@ -270,9 +266,6 @@ ${emitThemeToggle(THEME_COLORS)}
   function layOut() {
     fill(grid, rolls.map((roll) => {
       if (!roll.section) buildRoll(roll);
-      const names = roll.places.map((place) => place.name).filter(Boolean);
-      const count = roll.places.reduce((n, place) => n + place.items.length, 0);
-      roll.info.textContent = [roll.maker, plural(count, 'frame')].filter(Boolean).join(', ') + '. ' + names.join(', ');
       fill(roll.wall, playlistOf(roll).map((item) => (frames.get(item.id) || { frame: buildFrame(item) }).frame));
       return roll.section;
     }));
@@ -638,8 +631,8 @@ ${emitThemeToggle(THEME_COLORS)}
       document.body.classList.toggle('sheet', on);
       sheetToggle.setAttribute('aria-pressed', String(on));
       hideLoupe();
-      if (wasInHero) grid.scrollIntoView({ behavior: 'instant' });
-      else if (anchor) anchor.frame.scrollIntoView({ block: 'center', behavior: 'instant' });
+      if (wasInHero || !anchor) grid.scrollIntoView({ behavior: 'instant' });
+      else anchor.frame.scrollIntoView({ block: 'center', behavior: 'instant' });
       /* Measures, so it has to follow the class change. */
       if (!on) loadFrames(order);
     });

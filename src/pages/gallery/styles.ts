@@ -53,14 +53,12 @@ h1 .tall{display:none}
 
 .roll{position:relative;overflow:clip;padding-bottom:clamp(3rem,8vw,7rem)}
 .roll::before{content:'';display:block;height:26px;background:${HOLE_ROW} 0 4px/22px 18px repeat-x,var(--film)}
-.roll-head{padding:clamp(2.5rem,7vw,6rem) var(--pad) clamp(1.2rem,2.5vw,2.2rem)}
-.roll-head h2{font-size:clamp(2.6rem,calc(142vw/var(--len)),17rem);line-height:.95;overflow-wrap:anywhere}
-.roll-info{display:flex;align-items:center;gap:1.1rem;margin-top:clamp(.8rem,2vw,1.6rem);font-size:clamp(1rem,1.5vw,1.35rem)}
-.roll-info .can{width:auto;max-width:min(170px,32vw);object-fit:contain;height:clamp(104px,10vw,150px);flex:none;filter:drop-shadow(0 6px 8px #0006)}
-.roll-open{display:grid;place-items:center;flex:none;width:76px;height:56px;border:2px solid currentColor;border-radius:4px;margin-left:auto}
+.roll-head{--roll:clamp(76px,13vw,230px);display:flex;align-items:center;gap:clamp(.8rem,2vw,2rem);padding:clamp(2.2rem,5vw,4.5rem) var(--pad) clamp(1.2rem,2.5vw,2.2rem)}
+.roll-head .can{width:auto;height:var(--roll);flex:none;filter:drop-shadow(0 6px 8px #0006)}
+.roll-head h2{flex:1;min-width:0;font-size:clamp(2rem,calc(112vw/var(--len)),15rem);line-height:.95;overflow-wrap:anywhere}
+.roll-open{display:grid;place-items:center;flex:none;width:76px;height:56px;border:2px solid currentColor;border-radius:4px;margin-left:auto;position:relative;z-index:1}
 .roll-open .icon{width:46px;height:28px}
 .solid{fill:currentColor}
-.roll-info p{max-width:52ch;text-wrap:pretty}
 
 /* Justified rows without layout script: each frame grows in step with its aspect ratio.
    Times 100, because factors that sum to less than 1 leave part of the row empty. */
@@ -79,8 +77,6 @@ h1 .tall{display:none}
 .dock-rolls a{flex:none;display:grid;place-items:center;width:38px;height:48px;background:none}
 /* The Kodak rolls are all yellow, so each one stands on its chapter's colour. */
 .dock-rolls .can{box-sizing:border-box;width:30px;height:42px;padding:3px;object-fit:contain;background:var(--can);border-radius:3px;transition:translate .3s var(--out);opacity:.75}
-/* A box is too wide for the tile, so it shows the figure on its left. */
-.dock-rolls .wide{padding:0;object-fit:cover;object-position:14% 0}
 .dock-rolls a[aria-current] .can{opacity:1;box-shadow:0 0 0 1px var(--film),0 0 0 3px #fff}
 .dock button{display:flex;align-items:center;justify-content:center;gap:.5rem;min-width:44px;height:48px;padding:0 .6rem;white-space:nowrap;border-radius:3px}
 .dock button[aria-pressed=true]{background:var(--edge);color:#000}
@@ -94,8 +90,20 @@ h1 .tall{display:none}
   .cartridge{height:104%}
 }
 [data-theme=light] #themeToggle .icon{fill:#ffd23f}
-@media(max-width:640px){.roll-info{gap:.8rem}.roll-info p{flex:1}.roll-open{width:62px;height:48px}.roll-open .icon{width:38px}.dock-rolls a{width:34px}}
-@media(max-width:400px){.dock-count{display:none}}
+@media(max-width:640px){
+  html{scroll-padding-bottom:0}
+  .roll-open{width:52px;height:44px}
+  .roll-open .icon{width:34px}
+  .dock-rolls a{width:34px}
+  .dock-count{display:none}
+  /* On phones the controls are part of the footer and leave the photos alone. */
+  body{position:relative}
+  .dock{position:absolute;box-shadow:none}
+  .hero{min-height:70svh}
+  .reel{--frame:clamp(84px,12svh,112px);margin-bottom:2.2rem}
+  /* The roll and the button take about 160px of the row. */
+  .roll-head h2{font-size:clamp(1.5rem,calc((100vw - 160px)/(var(--len)*.62)),2.8rem)}
+}
 .dock-rolls{min-width:0}
 .mail{display:none;position:fixed;inset:auto auto calc(118px + env(safe-area-inset-bottom)) 50%;translate:-50% 0;border:0;padding:6px;gap:2px;background:var(--film);color:#fff;border-radius:5px;box-shadow:0 8px 30px #0007}
 .mail:popover-open{display:flex}
@@ -103,10 +111,9 @@ h1 .tall{display:none}
 
 /* Contact sheet: the same frames, small and negative. */
 .sheet .roll{--paper:#0b0b0b;--ink:#ffb469;padding-bottom:1.5rem}
-.sheet .roll-head{padding:1rem var(--pad) .6rem;display:flex;align-items:baseline;gap:1rem}
+.sheet .roll-head{padding:1rem var(--pad) .6rem;align-items:baseline;gap:1rem}
 .sheet .roll-head h2{font-size:1.7rem;flex:none;max-width:50%}
-.sheet .roll-info{margin:0;font-size:1rem}
-.sheet .roll-info .can,.sheet .roll-open,.sheet .cap span+span{display:none}
+.sheet .roll-head .can,.sheet .roll-open,.sheet .cap span+span{display:none}
 .sheet .wall{--row:clamp(74px,9.5vw,132px);gap:8px 4px}
 .sheet .cap{font-size:.8rem;padding-top:.2rem}
 .loupe{position:fixed;z-index:4;left:0;top:0;width:240px;height:240px;margin:-120px 0 0 -120px;border-radius:50%;overflow:hidden;pointer-events:none;visibility:hidden;background:#111;box-shadow:0 0 0 7px #1b1b1b,0 0 0 9px #777,0 18px 50px #000b}
@@ -155,7 +162,6 @@ h1 .tall{display:none}
 .end-strip{grid-row:3;position:relative;z-index:3;justify-self:stretch;display:grid;justify-items:center;padding:42px var(--pad) calc(122px + env(safe-area-inset-bottom));background:${HOLE_ROW} 0 4px/22px 18px repeat-x,var(--film);color:#fff}
 .hint{color:var(--edge);font-variant-numeric:tabular-nums}
 .end-legal{display:flex;gap:1.5rem;margin-top:.9rem}
-.credits{max-width:64ch;margin-top:.4rem;font-size:.8rem;text-align:center;text-wrap:balance;opacity:.75}
 .unseen{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .table{position:absolute;inset:44px 0 250px}
 .print{--p:clamp(132px,16vw,236px);position:absolute;left:calc(var(--x)*1%);top:calc(var(--y)*1%);width:calc(var(--p)*var(--k));translate:-50% -50%;rotate:calc(var(--r)*1deg);padding:8px 8px 0;background:#fdfcf7;color:#222;font-size:.85rem;text-align:left;box-shadow:0 1px 2px #0005,0 8px 18px #0003}
@@ -211,8 +217,9 @@ h1 .tall{display:none}
   }
   /* Scroll-driven, transform-only motion runs off the main thread. Other browsers show it at rest. */
   @supports(animation-timeline:view()){
-    body:not(.sheet) .roll-head h2{animation:slide linear both;animation-timeline:view()}
-    @keyframes slide{from{transform:translateX(14vw)}55%,to{transform:none}}
+    /* On phones the name fills the row, so it has no room to slide. */
+    @media(min-width:641px){body:not(.sheet) .roll-head h2{animation:slide linear both;animation-timeline:view()}}
+    @keyframes slide{from{transform:translateX(5vw)}55%,to{transform:none}}
   }
 }
 </style>`;
