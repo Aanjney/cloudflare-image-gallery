@@ -94,11 +94,13 @@ function runGallery(
   }
   const fetchMock = vi.fn(fetchImpl);
   const script = html.slice(html.lastIndexOf('<script>') + 8, html.lastIndexOf('</script>'));
+  const scrollBy = vi.fn();
   const windowEvents: Record<string, () => void> = {};
   const globals = {
     window: {},
     addEventListener: (type: string, listener: () => void) => (windowEvents[type] = listener),
     scrollY: 0,
+    scrollBy,
     document,
     localStorage: window.localStorage,
     fetch: fetchMock,
@@ -127,6 +129,7 @@ function runGallery(
     $,
     $$,
     fetchMock,
+    scrollBy,
     preloads,
     /** Tells every observer that its elements came on screen. */
     showAll: () => onScreen.forEach((run) => run(true)),
@@ -641,16 +644,28 @@ describe('contact sheet', () => {
     expect(toggle.getAttribute('aria-pressed')).toBe('false');
   });
 
-  it('goes to the first roll when pressed from the footer, below every photo', async () => {
+  it('keeps the footer where it was on screen, since the page above it changes height', async () => {
     const g = runGallery(noFetch, { firstPage: list(photos('a', 3)) });
     await settle();
-    const box = { top: -900, bottom: -100, left: 0, right: 0, width: 0, height: 800 };
-    for (const node of [...g.$$('.frame'), g.$('#gallery')])
-      node.getBoundingClientRect = () => box as DOMRect;
-    const scrolled = vi.fn();
-    g.$('#gallery').scrollIntoView = scrolled;
+    const sheet = () => g.$('body').classList.contains('sheet');
+    g.$('#gallery').getBoundingClientRect = () => ({ top: -9000 }) as DOMRect;
+    g.$('.end').getBoundingClientRect = () => ({ top: sheet() ? -1900 : 100 }) as DOMRect;
     g.$('#sheetToggle').click();
-    expect(scrolled).toHaveBeenCalledOnce();
+    expect(g.scrollBy).toHaveBeenCalledWith({ top: -2000, behavior: 'instant' });
+  });
+});
+
+describe('focus ring', () => {
+  it('stays hidden after a tap or click and returns with the Tab key', async () => {
+    const g = runGallery(noFetch, { firstPage: list(photos('a', 3)) });
+    await settle();
+    const root = g.$('html');
+    g.send(g.$('.frame'), 'pointerdown');
+    expect(root.classList.contains('by-pointer')).toBe(true);
+    g.send(g.$('body'), 'keydown', { key: 'ArrowRight' });
+    expect(root.classList.contains('by-pointer')).toBe(true);
+    g.send(g.$('body'), 'keydown', { key: 'Tab' });
+    expect(root.classList.contains('by-pointer')).toBe(false);
   });
 });
 

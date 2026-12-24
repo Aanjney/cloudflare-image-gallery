@@ -27,6 +27,7 @@ img,svg{display:block}
 [data-tone]{background:var(--paper);color:var(--ink)}
 ::selection{background:var(--edge);color:#000}
 :focus-visible{outline:3px solid currentColor;outline-offset:3px}
+.by-pointer :focus-visible{outline:0}
 /* These sit on the paper colour they are lettered in, or on black film. */
 .plate-nav button,.carousel-close{outline-color:var(--ink)}
 .dock a,.dock button,.mail a,.mail button{outline-color:var(--edge)}
@@ -49,7 +50,7 @@ h1 .tall{display:none}
 .film-toggle{position:absolute;left:54%;top:55%;width:60px;translate:-50% -50%;border-radius:50%;background:#0b0b0b;fill:#fff;opacity:0;transition:opacity .15s}
 .film-pause,.paused .film-play{display:inline}
 .film-play,.paused .film-pause{display:none}
-.cartridge.paused .film-toggle,.cartridge:focus-visible .film-toggle{opacity:1}
+.cartridge.paused .film-toggle,:root:not(.by-pointer) .cartridge:focus-visible .film-toggle{opacity:1}
 
 .roll{position:relative;overflow:clip;padding-bottom:clamp(3rem,8vw,7rem)}
 .roll::before{content:'';display:block;height:26px;background:${HOLE_ROW} 0 4px/22px 18px repeat-x,var(--film)}
@@ -109,8 +110,12 @@ h1 .tall{display:none}
 .mail:popover-open{display:flex}
 .mail a,.mail button{display:flex;align-items:center;gap:.6rem;height:48px;padding:0 1rem;white-space:nowrap;text-decoration:none;border-radius:3px}
 
-/* Contact sheet: the same frames, small and negative. */
-.sheet .roll{--paper:#0b0b0b;--ink:#ffb469;padding-bottom:1.5rem}
+/* Contact sheet: the whole page in negative with small frames, on a light table in light mode. */
+.sheet [data-tone]{--paper:#f3f1ea;--ink:#1b1713}
+[data-theme=dark] .sheet [data-tone]{--paper:#0b0b0b;--ink:#ffb469}
+.sheet .developer{width:100%;border:0}
+.sheet .print{background:#0b0b0b;color:#ffb469}
+.sheet .roll{padding-bottom:1.5rem}
 .sheet .roll-head{padding:1rem var(--pad) .6rem;align-items:baseline;gap:1rem}
 .sheet .roll-head h2{font-size:1.7rem;flex:none;max-width:50%}
 .sheet .roll-head .can,.sheet .roll-open,.sheet .cap span+span{display:none}
@@ -119,11 +124,8 @@ h1 .tall{display:none}
 .loupe{position:fixed;z-index:4;left:0;top:0;width:240px;height:240px;margin:-120px 0 0 -120px;border-radius:50%;overflow:hidden;pointer-events:none;visibility:hidden;background:#111;box-shadow:0 0 0 7px #1b1b1b,0 0 0 9px #777,0 18px 50px #000b}
 .loupe.on{visibility:visible}
 .loupe img{position:absolute;left:0;top:0;max-width:none;transform-origin:0 0}
-/* The prints by the camera stay positive. */
-.sheet .frame .shot img{filter:invert(1) sepia(.55) saturate(1.7)}
+.sheet .frame .shot img,.sheet .print .shot img{filter:invert(1) sepia(.55) saturate(1.7)}
 @media(hover:hover) and (pointer:fine){.sheet .frame{cursor:none}}
-/* Touch screens have no loupe, so frames turn positive as they cross the middle of the screen. */
-@media(hover:none){.sheet .frame.lit .shot img{filter:none}}
 
 .carousel{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;border:0;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);overflow:hidden;touch-action:pan-y pinch-zoom;overscroll-behavior:contain}
 .carousel[open]{display:grid;grid-template-rows:minmax(0,1fr) auto}

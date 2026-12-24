@@ -11,7 +11,7 @@ Just wanted to build something to document and showcase my film photography jour
 - A film strip that runs every photo out of its canister, from negative to positive. Scrolling pulls it faster, and the canister pauses it
 - A button on each roll that flips through just that roll
 - A camera at the end of the page. Its shutter prints your photos onto the table, 36 to a roll
-- Contact sheet view: every frame small and negative, with a loupe for the mouse and a lit band for touch
+- Contact sheet view: one button turns the whole page negative with small frames, and back, with a loupe for the mouse
 - Viewer that grows out of the photo you picked, with swipe, arrow keys and `Image.decode()`-based preloading
 - Light and darkroom themes with shared preference across pages
 - All motion is off when the system asks for reduced motion

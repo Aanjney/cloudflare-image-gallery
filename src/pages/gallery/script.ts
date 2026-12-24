@@ -74,6 +74,7 @@ ${emitThemeToggle(THEME_COLORS)}
   const shutter = byId('${ID.shutter}');
   const cartridge = byId('${ID.cartridge}');
   const table = byId('${ID.table}');
+  const end = shutter.parentElement;
   const shotsLeft = byId('${ID.shotsLeft}');
   const loupe = byId('${ID.loupe}');
   const loupeImg = loupe.querySelector('img');
@@ -420,10 +421,6 @@ ${emitThemeToggle(THEME_COLORS)}
     });
   }, { rootMargin: '-50% 0px -50% 0px' });
 
-  const lightTable = new IntersectionObserver((entries) => {
-    entries.forEach(({ target, isIntersecting }) => target.classList.toggle('lit', isIntersecting));
-  }, { rootMargin: '-38% 0px -38% 0px' });
-
   /* ---- Loading ---- */
 
   function start() {
@@ -440,7 +437,6 @@ ${emitThemeToggle(THEME_COLORS)}
         const { frame } = frames.get(item.id);
         seen.observe(frame);
         middle.observe(frame);
-        lightTable.observe(frame);
       });
       stripSettled = stripSettled || fillStrip();
       stripSettled.then(() => loadFrames(page));
@@ -618,9 +614,10 @@ ${emitThemeToggle(THEME_COLORS)}
 
   sheetToggle.addEventListener('click', () => {
     const on = !document.body.classList.contains('sheet');
-    /* Keep the same photo in view, since the page height changes a lot. */
-    const anchor = order.map((item) => frames.get(item.id)).find(({ frame }) => frame.getBoundingClientRect().bottom > innerHeight / 3);
-    const wasInHero = grid.getBoundingClientRect().top > innerHeight / 2;
+    /* The page height changes a lot, so hold on to what is on screen: the footer, or a photo. The hero does not move. */
+    const footerTop = end.getBoundingClientRect().top;
+    const inHero = grid.getBoundingClientRect().top > innerHeight / 2;
+    const anchor = footerTop > innerHeight / 2 && order.map((item) => frames.get(item.id).frame).find((frame) => frame.getBoundingClientRect().bottom > innerHeight / 3);
     const visible = [...frames].filter(([, { shot }]) => {
       const box = shot.getBoundingClientRect();
       return box.bottom > 0 && box.top < innerHeight;
@@ -631,8 +628,8 @@ ${emitThemeToggle(THEME_COLORS)}
       document.body.classList.toggle('sheet', on);
       sheetToggle.setAttribute('aria-pressed', String(on));
       hideLoupe();
-      if (wasInHero || !anchor) grid.scrollIntoView({ behavior: 'instant' });
-      else anchor.frame.scrollIntoView({ block: 'center', behavior: 'instant' });
+      if (anchor && !inHero) anchor.scrollIntoView({ block: 'center', behavior: 'instant' });
+      else if (!inHero) scrollBy({ top: end.getBoundingClientRect().top - footerTop, behavior: 'instant' });
       /* Measures, so it has to follow the class change. */
       if (!on) loadFrames(order);
     });
@@ -733,7 +730,6 @@ ${emitThemeToggle(THEME_COLORS)}
     }, 45);
   }
 
-  const end = shutter.parentElement;
   shutter.addEventListener('click', () => {
     if (shooting || end.classList.contains('winding')) return;
     shooting = true;
@@ -759,10 +755,16 @@ ${emitThemeToggle(THEME_COLORS)}
     for (let i = 0; i < 4; i++) dropPrint(false);
   }, { rootMargin: '800px 0px' });
 
+  /* ---- Focus ring ---- */
+
+  /* Opening and closing the viewer moves focus in code, and browsers then draw the ring even after a tap. */
+  const root = document.documentElement;
+  document.addEventListener('pointerdown', () => root.classList.add('by-pointer'), true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Tab') root.classList.remove('by-pointer'); }, true);
+
   /* ---- Theme and contact ---- */
 
   initThemeToggle((apply) => {
-    const root = document.documentElement;
     const box = byId('themeToggle').getBoundingClientRect();
     root.style.setProperty('--x', box.left + box.width / 2 + 'px');
     root.style.setProperty('--y', box.top + box.height / 2 + 'px');

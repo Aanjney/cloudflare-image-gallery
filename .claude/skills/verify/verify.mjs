@@ -428,6 +428,18 @@ async function checkSize(browser, size) {
     await page.shot('sheet', false);
     await page.press('#sheetToggle');
     await page.waitFor(`!document.body.classList.contains('sheet')`, 'prints');
+    // From the page end, both presses leave the camera in place.
+    const cameraTop = `Math.round(document.getElementById('shutter').getBoundingClientRect().top)`;
+    await page.evaluate(`scrollTo({ top: 1e6, behavior: 'instant' })`);
+    const top = await page.evaluate(cameraTop);
+    for (const on of [true, false]) {
+      await page.press('#sheetToggle');
+      await page.waitFor(`document.body.classList.contains('sheet') === ${on}`, 'sheet to change');
+      await sleep(600);
+      const now = await page.evaluate(cameraTop);
+      assert(Math.abs(now - top) < 3, `camera moved from ${top} to ${now}`);
+      if (on) await page.shot('sheet-end', false);
+    }
   });
 
   await check(name('film strip'), async () => {
@@ -477,6 +489,8 @@ async function checkSize(browser, size) {
     await page.press('.frame');
     await page.waitFor(`document.getElementById('carousel').open`, 'viewer to open');
     await page.waitFor(VIEWER_LOADED, 'viewer image');
+    const ring = `getComputedStyle(document.activeElement).outlineStyle`;
+    assert((await page.evaluate(ring)) === 'none', 'focus ring shows after a click');
     const first = Number((await page.evaluate(COUNTER)).split('/')[0]);
     const total = await page.evaluate(`document.querySelectorAll('.frame').length`);
     const at = (step) => ((first - 1 + step) % total) + 1;
