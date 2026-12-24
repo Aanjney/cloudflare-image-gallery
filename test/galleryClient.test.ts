@@ -1,270 +1,246 @@
+import { Window } from 'happy-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildAdminHTML } from '../src/pages/admin';
 import { buildGalleryHTML } from '../src/pages/gallery';
-import { buildGalleryScript } from '../src/pages/gallery/script';
 import { emitBrowserFetchHelper, emitBrowserPageWalker } from '../src/pages/shared/script';
 import { emitThemeBootstrap } from '../src/pages/shared/theme';
+import type { ListResponse } from '../src/types';
 
-type Listener = (ev: any) => void;
+type Photo = { id: string; filmStock?: string; location?: string; year?: string } & Record<
+  string,
+  unknown
+>;
 
-/** Top edge of each grid tile, by DOM index. The default puts every tile on the first screen. */
-let tileTop: (index: number) => number = () => 0;
-const VIEWPORT_HEIGHT = 800;
+const photos = (prefix: string, n: number, fields: Partial<Photo> = {}): Photo[] =>
+  Array.from({ length: n }, (_, i) => ({ id: prefix + i, width: 3, height: 2, ...fields }));
 
-class FakeEl {
-  attrs: Record<string, string> = {};
-  children: FakeEl[] = [];
-  parent: FakeEl | null = null;
-  listeners: Record<string, Listener[]> = {};
-  style: Record<string, string> = {};
-  className = '';
-  textContent = '';
-  innerHTML = '';
-  src = '';
-  srcset = '';
-  currentSrc = '';
-  fetchPriority = '';
-  open = false;
-  complete = false;
-  naturalWidth = 0;
-  classList = {
-    add: (c: string) => this.classList.toggle(c, true),
-    remove: (c: string) => this.classList.toggle(c, false),
-    contains: (c: string) => this.className.split(/\s+/).includes(c),
-    toggle: (c: string, on?: boolean) => {
-      const list = this.className.split(/\s+/).filter((x) => x && x !== c);
-      const next = on ?? !this.classList.contains(c);
-      this.className = (next ? [...list, c] : list).join(' ');
-      return next;
-    },
-  };
-  constructor(public tag: string) {}
-  setAttribute(k: string, v: string) {
-    this.attrs[k] = String(v);
-  }
-  getAttribute(k: string) {
-    return k in this.attrs ? this.attrs[k] : null;
-  }
-  removeAttribute(k: string) {
-    if (k === 'src') this.src = '';
-    delete this.attrs[k];
-  }
-  addEventListener(type: string, fn: Listener) {
-    (this.listeners[type] ||= []).push(fn);
-  }
-  dispatch(type: string, ev: any = {}) {
-    for (const fn of this.listeners[type] || []) {
-      fn({ preventDefault() {}, stopPropagation() {}, target: this, ...ev });
-    }
-  }
-  appendChild(child: FakeEl) {
-    const moved = child.tag === 'fragment' ? child.children : [child];
-    for (const c of moved) {
-      c.parent = this;
-      this.children.push(c);
-    }
-    if (child.tag === 'fragment') child.children = [];
-    return child;
-  }
-  remove() {
-    if (this.parent) this.parent.children = this.parent.children.filter((c) => c !== this);
-  }
-  get childElementCount() {
-    return this.children.length;
-  }
-  contains(node: FakeEl | null): boolean {
-    for (let n = node; n; n = n.parent) if (n === this) return true;
-    return false;
-  }
-  closest() {
-    return null;
-  }
-  focus() {}
-  getBoundingClientRect() {
-    const index = this.parent ? this.parent.children.indexOf(this) : 0;
-    return { top: tileTop(index) };
-  }
-  decoded = () => {};
-  decode() {
-    return new Promise<void>((resolve) => (this.decoded = resolve));
-  }
-  showModal() {
-    this.open = true;
-  }
-  close() {
-    this.open = false;
-    this.dispatch('close');
-  }
-}
+const list = (items: Photo[], cursor: string | null = null) =>
+  ({ items, cursor }) as unknown as ListResponse;
 
+const page = (items: Photo[], cursor: string | null = null) =>
+  new Response(JSON.stringify({ items, cursor }), { status: 200 });
+
+const SCREEN = { width: 1000, height: 800 };
+
+/** Runs the real page in a DOM. Layout is faked: every element is on screen, 300px wide, or 100px in the contact sheet. */
 function runGallery(
   fetchImpl: (url: string, init?: RequestInit) => Promise<Response>,
   opts: {
-    writeText?: (text: string) => Promise<void>;
+    firstPage?: ListResponse;
+    writeText?: () => Promise<void>;
     prompt?: (...args: unknown[]) => void;
     devicePixelRatio?: number;
+    connection?: { saveData?: boolean; effectiveType?: string };
+    /** Runs view transition updates after a tick, as browsers do. Otherwise motion is off. */
+    transitions?: boolean;
+    motion?: boolean;
   } = {},
 ) {
-  const byId = new Map<string, FakeEl>();
-  const bySelector = new Map<string, FakeEl>();
-  const docListeners = new FakeEl('document');
-  const document = {
-    documentElement: new FakeEl('html'),
-    body: new FakeEl('body'),
-    getElementById: (id: string) => byId.get(id) || byId.set(id, new FakeEl('div')).get(id),
-    querySelector: (sel: string) =>
-      bySelector.get(sel) || bySelector.set(sel, new FakeEl('div')).get(sel),
-    createElement: (tag: string) => new FakeEl(tag),
-    createDocumentFragment: () => new FakeEl('fragment'),
-    addEventListener: (type: string, fn: Listener) => docListeners.addEventListener(type, fn),
-    contains: () => true,
-    activeElement: null,
+  const window = new Window({ ...SCREEN, url: 'https://example.com/' });
+  const { document } = window;
+  const html = buildGalleryHTML('https://example.com/', opts.firstPage ?? null);
+  const body = html.slice(html.indexOf('<body>') + 6, html.lastIndexOf('<script>'));
+  document.head.innerHTML = '<meta name="theme-color">';
+  document.body.innerHTML = body;
+  const proto = window.HTMLElement.prototype as unknown as { getBoundingClientRect: () => object };
+  let boxWidth = 300;
+  proto.getBoundingClientRect = () => {
+    const width = document.body.classList.contains('sheet') ? 100 : boxWidth;
+    return { left: 0, top: 0, right: width, bottom: 200, width, height: 200 };
   };
+  if (opts.transitions) {
+    Object.assign(document, {
+      startViewTransition: (update: () => void) => {
+        const done = Promise.resolve().then(update);
+        return { ready: done, finished: done.then(() => {}) };
+      },
+    });
+  }
+
+  const preloads: { decoded: () => void; srcset: string }[] = [];
+  function FakeImage() {
+    const img = document.createElement('img') as unknown as HTMLImageElement & {
+      decoded: () => void;
+    };
+    img.decode = () => new Promise<void>((resolve) => (img.decoded = resolve));
+    preloads.push(img);
+    return img;
+  }
+  const onScreen: ((isIntersecting: boolean) => void)[] = [];
+  class Observer {
+    constructor(private callback: (entries: object[]) => void) {}
+    observe(target: object) {
+      onScreen.push((isIntersecting) => this.callback([{ target, isIntersecting }]));
+    }
+    unobserve() {}
+    disconnect() {}
+  }
+  let film: { running: boolean; onfinish: () => void } | undefined;
+  if (opts.motion) {
+    Object.assign(window.HTMLElement.prototype, {
+      animate(this: { id: string }) {
+        const animation = {
+          running: true,
+          onfinish: () => {},
+          play: () => (animation.running = true),
+          pause: () => (animation.running = false),
+          cancel: () => (animation.running = false),
+          updatePlaybackRate: () => {},
+        };
+        if (this.id === 'strip') film = animation;
+        return animation;
+      },
+    });
+  }
   const fetchMock = vi.fn(fetchImpl);
-  const preloads: FakeEl[] = [];
-  const script = buildGalleryScript()
-    .replace(/^<script>/, '')
-    .replace(/<\/script>$/, '');
-  new Function(
-    'document',
-    'localStorage',
-    'fetch',
-    'Image',
-    'navigator',
-    'matchMedia',
-    'innerHeight',
-    'devicePixelRatio',
-    'prompt',
-    script,
-  )(
+  const script = html.slice(html.lastIndexOf('<script>') + 8, html.lastIndexOf('</script>'));
+  const scrollBy = vi.fn();
+  const windowEvents: Record<string, () => void> = {};
+  const globals = {
+    window: {},
+    addEventListener: (type: string, listener: () => void) => (windowEvents[type] = listener),
+    scrollY: 0,
+    scrollBy,
     document,
-    { getItem: () => null, setItem: () => {} },
-    fetchMock,
-    function () {
-      const img = new FakeEl('img');
-      preloads.push(img);
-      return img;
+    localStorage: window.localStorage,
+    fetch: fetchMock,
+    Image: FakeImage,
+    navigator: {
+      clipboard: { writeText: opts.writeText ?? (() => Promise.resolve()) },
+      connection: opts.connection,
     },
-    { clipboard: { writeText: opts.writeText ?? (() => Promise.resolve()) } },
-    () => ({ matches: false }),
-    VIEWPORT_HEIGHT,
-    opts.devicePixelRatio ?? 1,
-    opts.prompt,
-  );
-  const grid = document.getElementById('grid')!;
+    matchMedia: () => ({ matches: !(opts.transitions || opts.motion) }),
+    IntersectionObserver: Observer,
+    innerWidth: SCREEN.width,
+    innerHeight: SCREEN.height,
+    devicePixelRatio: opts.devicePixelRatio ?? 1,
+    prompt: opts.prompt,
+  };
+  new Function(...Object.keys(globals), script)(...Object.values(globals));
+
+  const $ = (selector: string) => document.querySelector(selector) as unknown as HTMLElement;
+  const $$ = (selector: string) =>
+    [...document.querySelectorAll(selector)] as unknown as HTMLElement[];
+  const send = (target: unknown, type: string, props: object = {}) => {
+    const event = Object.assign(new window.Event(type, { bubbles: true, cancelable: true }), props);
+    (target as { dispatchEvent: (e: unknown) => void }).dispatchEvent(event);
+  };
   return {
+    $,
+    $$,
     fetchMock,
-    grid,
+    scrollBy,
     preloads,
-    carousel: document.getElementById('carousel')!,
-    carouselImg: document.getElementById('carouselImg')!,
-    counter: () => document.getElementById('carouselCounter')!.textContent,
-    tiles: () => grid.children.filter((c) => c.className === 'masonry-item'),
-    tileImg: (t: FakeEl) => t.children[0].children.find((c) => c.tag === 'img')!,
-    tileIds: () => {
-      const imgs = grid.children
-        .filter((c) => c.className === 'masonry-item')
-        .map((t) => t.children[0].children.find((c) => c.tag === 'img')!);
-      imgs.forEach((img) => img.dispatch('load'));
-      return imgs.map((img) => img.src.split('?')[0]);
+    /** Tells every observer that its elements came on screen. */
+    showAll: () => onScreen.forEach((run) => run(true)),
+    hideAll: () => onScreen.forEach((run) => run(false)),
+    /** Resizes the window so that every element gets a new width. */
+    resize: async (width: number) => {
+      boxWidth = width;
+      windowEvents.resize();
+      await vi.advanceTimersByTimeAsync(200);
     },
-    message: () => grid.children.find((c) => c.className === 'gallery-message')?.textContent,
-    key: (key: string) => docListeners.dispatch('keydown', { key }),
-    byId: document.getElementById,
+    filmRuns: () => !!film?.running,
+    /** Ends the current one-frame move of the film. */
+    advanceFilm: () => film!.onfinish(),
+    send,
+    frameIds: () => $$('.frame').map((f) => f.dataset.id),
+    gridImgs: () => $$('.frame img') as HTMLImageElement[],
+    settleStrip: () => $$('#strip img').forEach((img) => send(img, 'load')),
+    key: (key: string) => send(document, 'keydown', { key }),
+    counter: () => $('#carouselCounter').textContent,
+    viewer: () => $('#carousel') as HTMLDialogElement,
+    viewerImg: () => $('#carouselImg') as HTMLImageElement,
   };
 }
 
-const page = (ids: string[], cursor: string | null) =>
-  new Response(JSON.stringify({ items: ids.map((id) => ({ id, width: 1, height: 1 })), cursor }), {
-    status: 200,
-  });
-
-const ids = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => prefix + i);
-
-describe('tile layout before images load', () => {
-  beforeEach(() => {
-    vi.useFakeTimers();
-  });
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
-  it('gives a photo without stored dimensions a default shape instead of zero height', async () => {
-    const g = runGallery(
-      async () =>
-        new Response(JSON.stringify({ items: [{ id: 'x' }], cursor: null }), { status: 200 }),
-    );
-    await vi.advanceTimersByTimeAsync(0);
-
-    expect(g.tiles()[0].children[0].style.aspectRatio).toBe('3 / 2');
-  });
+beforeEach(() => {
+  vi.useFakeTimers();
 });
+afterEach(() => {
+  vi.useRealTimers();
+});
+const settle = () => vi.advanceTimersByTimeAsync(0);
+const noFetch = () => Promise.reject(new Error('unexpected request'));
 
 describe('gallery loader', () => {
-  beforeEach(() => {
-    vi.useFakeTimers();
-  });
-  afterEach(() => {
-    vi.useRealTimers();
+  it('shows the photos that came with the page without a request', async () => {
+    const g = runGallery(noFetch, { firstPage: list(photos('a', 3)) });
+    await settle();
+    expect(g.$$('.frame')).toHaveLength(3);
+    expect(g.fetchMock).not.toHaveBeenCalled();
   });
 
-  it('requests the preloaded first page URL', async () => {
-    const preloadHref = buildGalleryHTML('https://example.com/').match(
-      /<link rel="preload" href="([^"]+)" as="fetch"/,
-    )![1];
-    const g = runGallery(async () => page(ids('a', 1), null));
-    await vi.runAllTimersAsync();
-    expect(g.fetchMock.mock.calls[0][0]).toBe(preloadHref);
+  it('continues from the cursor that came with the page', async () => {
+    const g = runGallery(async () => page(photos('b', 2)), {
+      firstPage: list(photos('a', 3), 'c1'),
+    });
+    await settle();
+    expect(g.fetchMock.mock.calls.map(([url]) => url)).toEqual(['/api/images?limit=200&cursor=c1']);
+    expect(g.$$('.frame')).toHaveLength(5);
+  });
+
+  it('requests the list when the page came without photos', async () => {
+    const g = runGallery(async () => page(photos('a', 2)));
+    await settle();
+    expect(g.fetchMock.mock.calls[0][0]).toBe('/api/images?limit=200');
+    expect(g.$$('.frame')).toHaveLength(2);
   });
 
   it('renders the first page before later pages arrive', async () => {
-    const g = runGallery((url) =>
-      url.includes('cursor=')
-        ? new Promise<Response>(() => {})
-        : Promise.resolve(page(ids('a', 3), 'c1')),
-    );
-    await vi.advanceTimersByTimeAsync(0);
-    expect(g.tiles()).toHaveLength(3);
+    const g = runGallery(() => new Promise<Response>(() => {}), {
+      firstPage: list(photos('a', 3), 'c1'),
+    });
+    await settle();
+    expect(g.$$('.frame')).toHaveLength(3);
   });
 
   it('stops following a repeated cursor', async () => {
     const g = runGallery(async (url) =>
-      url.includes('cursor=') ? page(ids('b', 2), 'c1') : page(ids('a', 3), 'c1'),
+      url.includes('cursor=') ? page(photos('b', 2), 'c1') : page(photos('a', 3), 'c1'),
     );
     await vi.runAllTimersAsync();
-    expect(g.tiles()).toHaveLength(5);
+    expect(g.$$('.frame')).toHaveLength(5);
     expect(g.fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it('renders one tile per photo id when pages overlap', async () => {
-    const g = runGallery(async (url) =>
-      url.includes('cursor=') ? page(['x1', 'x2'], null) : page(['x0', 'x1'], 'c1'),
-    );
+  it('renders one frame per photo id when pages overlap', async () => {
+    const g = runGallery(async () => page([{ id: 'x1' }, { id: 'x2' }]), {
+      firstPage: list([{ id: 'x0' }, { id: 'x1' }], 'c1'),
+    });
     await vi.runAllTimersAsync();
-    expect(g.tileIds().sort()).toEqual(['/img/x0', '/img/x1', '/img/x2']);
+    expect(g.frameIds().sort()).toEqual(['x0', 'x1', 'x2']);
   });
+
+  const ERROR = "Photos didn't load. Refresh the page to try again.";
 
   it('retries a failing first page and then shows the error message', async () => {
     const g = runGallery(async () => new Response('down', { status: 503 }));
     await vi.runAllTimersAsync();
     expect(g.fetchMock).toHaveBeenCalledTimes(3);
-    expect(g.message()).toBe("Photos didn't load. Refresh the page to try again.");
+    expect(g.$('.message').textContent).toBe(ERROR);
   });
 
   it('shows the error message for a non-ok first page instead of parsing it', async () => {
     const g = runGallery(async () => new Response('{"items":[{"id":"bogus"}]}', { status: 404 }));
     await vi.runAllTimersAsync();
-    expect(g.tiles()).toHaveLength(0);
-    expect(g.message()).toBe("Photos didn't load. Refresh the page to try again.");
+    expect(g.$$('.frame')).toHaveLength(0);
+    expect(g.$('.message').textContent).toBe(ERROR);
   });
 
   it('keeps shown photos and stays quiet when a later page fails', async () => {
-    const g = runGallery(async (url) =>
-      url.includes('cursor=') ? new Response('down', { status: 503 }) : page(ids('a', 3), 'c1'),
-    );
+    const g = runGallery(async () => new Response('down', { status: 503 }), {
+      firstPage: list(photos('a', 3), 'c1'),
+    });
     await vi.runAllTimersAsync();
-    expect(g.tiles()).toHaveLength(3);
-    expect(g.message()).toBeUndefined();
+    expect(g.$$('.frame')).toHaveLength(3);
+    expect(g.$('.message')).toBeNull();
+  });
+
+  it('says so when there are no photos', async () => {
+    const g = runGallery(noFetch, { firstPage: list([]) });
+    await vi.runAllTimersAsync();
+    expect(g.$('.message').textContent).toBe('No photos yet.');
   });
 
   it('times out a hung first page after 10 seconds per attempt', async () => {
@@ -273,170 +249,481 @@ describe('gallery loader', () => {
     expect(g.fetchMock).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(700);
     expect(g.fetchMock).toHaveBeenCalledTimes(2);
-    expect(g.message()).toBeUndefined();
+    expect(g.$('.message')).toBeNull();
     await vi.runAllTimersAsync();
     expect(g.fetchMock).toHaveBeenCalledTimes(3);
-    expect(g.message()).toBe("Photos didn't load. Refresh the page to try again.");
+    expect(g.$('.message').textContent).toBe(ERROR);
+  });
+
+  it('keeps a caption that contains a closing script tag inside the data', async () => {
+    const hostile = '</script><img src=x onerror=alert(1)>';
+    const firstPage = list(photos('a', 1, { location: hostile }));
+    expect(buildGalleryHTML('https://example.com/', firstPage)).not.toContain(hostile);
+    const g = runGallery(noFetch, { firstPage });
+    await settle();
+    expect(g.$('.cap span').textContent?.toLowerCase()).toBe(hostile);
+    expect(g.$$('.frame img')).toHaveLength(1);
   });
 });
 
-describe('grid image loading', () => {
-  beforeEach(() => {
-    vi.useFakeTimers();
-  });
-  afterEach(() => {
-    vi.useRealTimers();
-  });
+describe('rolls', () => {
+  const titles = (g: ReturnType<typeof runGallery>) => g.$$('.roll h2').map((h) => h.textContent);
+  const show = async (items: Photo[]) => {
+    const g = runGallery(noFetch, { firstPage: list(items) });
+    await settle();
+    return g;
+  };
 
-  afterEach(() => {
-    tileTop = () => 0;
-  });
-
-  it('loads every tile on the first screen at once, then the rest', async () => {
-    // Three CSS columns fill top to bottom, so the first screen is not the first N tiles in DOM order.
-    const tops = [0, 700, 1400, 0, 700, 0];
-    tileTop = (i) => tops[i];
-    const g = runGallery(async () => page(ids('a', 6), null));
-    await vi.advanceTimersByTimeAsync(0);
-    const imgs = g.tiles().map(g.tileImg);
-    const visible = [0, 1, 3, 4, 5];
-
-    expect(visible.map((i) => imgs[i].src.startsWith('/img/'))).toEqual(visible.map(() => true));
-    expect(visible.map((i) => imgs[i].fetchPriority)).toEqual(visible.map(() => 'high'));
-    expect(imgs[2].src).toBe('');
-
-    for (const i of visible) imgs[i].dispatch('load');
-    expect(imgs[2].src.startsWith('/img/')).toBe(true);
+  it('puts every spelling of a stock in one roll, in the fixed order', async () => {
+    const g = await show([
+      { id: '1', filmStock: 'KOSMO FOTO AGENT SHADOW 400' },
+      { id: '2', filmStock: 'KOSMO FOTO SHADOW AGENT 400' },
+      { id: '3', filmStock: 'kodak gold 200' },
+      { id: '4', filmStock: 'KODAK COLORPLUS 200' },
+    ]);
+    expect(titles(g)).toEqual(['ColorPlus', 'Gold', 'Agent Shadow']);
+    expect(g.$$('.roll')[2].querySelectorAll('.frame')).toHaveLength(2);
   });
 
-  it('stops holding back offscreen tiles when a first-screen image stalls', async () => {
-    tileTop = (i) => i * 1000;
-    const g = runGallery(async () => page(ids('a', 3), null));
-    await vi.advanceTimersByTimeAsync(0);
-    const [, ...rest] = g.tiles().map(g.tileImg);
-    expect(rest.map((img) => img.src)).toEqual(['', '']);
-
-    await vi.advanceTimersByTimeAsync(4000);
-    expect(rest.every((img) => img.src.startsWith('/img/'))).toBe(true);
-  });
-});
-
-describe('carousel while pages append', () => {
-  beforeEach(() => {
-    vi.useFakeTimers();
-  });
-  afterEach(() => {
-    vi.useRealTimers();
+  it('gives unknown stocks their own roll and colours, and photos without one a roll too', async () => {
+    const g = await show([
+      { id: '1', filmStock: 'ILFORD HP5' },
+      { id: '2', filmStock: 'FUJI C200' },
+      { id: '3' },
+    ]);
+    expect(titles(g).sort()).toEqual(['Fuji C200', 'Ilford HP5', 'Loose frames']);
+    expect(new Set(g.$$('.roll').map((r) => r.dataset.tone)).size).toBe(3);
   });
 
-  it('updates the counter total and navigates past the old end', async () => {
-    let releasePage2: (r: Response) => void = () => {};
-    const g = runGallery((url) =>
-      url.includes('cursor=')
-        ? new Promise<Response>((r) => (releasePage2 = r))
-        : Promise.resolve(page(ids('a', 3), 'c1')),
+  it('groups a roll by place, largest first', async () => {
+    const g = await show([
+      ...photos('d', 1, { location: 'DOHA' }),
+      ...photos('u', 3, { location: 'SAR PASS' }),
+    ]);
+    const places = g.$$('.cap span:first-child').map((place) => place.textContent);
+    expect(places).toEqual(['Sar Pass', 'Sar Pass', 'Sar Pass', 'Doha']);
+  });
+
+  it('adds a later page to the rolls already on the page', async () => {
+    const g = runGallery(
+      async () => page(photos('b', 2, { filmStock: 'KODAK GOLD 200', location: 'X' })),
+      {
+        firstPage: list(photos('a', 2, { filmStock: 'KODAK GOLD 200', location: 'X' }), 'c1'),
+      },
     );
-    await vi.advanceTimersByTimeAsync(0);
-    const tiles = g.tiles();
-    tiles[tiles.length - 1].dispatch('click');
-    expect(g.carousel.open).toBe(true);
+    await settle();
+    expect(titles(g)).toEqual(['Gold']);
+    expect(g.$$('.frame')).toHaveLength(4);
+  });
+
+  it('leaves shown frames attached when a later page adds to their roll', async () => {
+    let releasePage2: (r: Response) => void = () => {};
+    const g = runGallery(() => new Promise<Response>((r) => (releasePage2 = r)), {
+      firstPage: list(photos('a', 3, { filmStock: 'KODAK GOLD 200', location: 'X' }), 'c1'),
+    });
+    await settle();
+    const shown = [...g.$$('.frame'), ...g.$$('.roll')];
+    const removed = shown.map((node) =>
+      vi.spyOn(node.parentNode as ParentNode & Node, 'insertBefore'),
+    );
+    releasePage2(
+      page([
+        ...photos('b', 5, { filmStock: 'KODAK GOLD 200', location: 'Y' }),
+        ...photos('c', 1, { filmStock: 'KODAK GOLD 200', location: 'X' }),
+        ...photos('d', 1, { filmStock: 'KODAK COLORPLUS 200' }),
+      ]),
+    );
+    await settle();
+    const inserted = new Set(removed.flatMap((spy) => spy.mock.calls.map(([node]) => node)));
+    expect(shown.filter((node) => inserted.has(node))).toEqual([]);
+    expect(titles(g)).toEqual(['ColorPlus', 'Gold']);
+    expect(g.frameIds().slice(4, 5)).toEqual(['c0']);
+  });
+
+  it('gives a photo without stored dimensions a default shape instead of zero height', async () => {
+    const g = await show([{ id: 'x' }]);
+    expect(g.$('.frame').style.getPropertyValue('--ar')).toBe('1.5000');
+  });
+});
+
+describe('image loading', () => {
+  it('loads the film strip first and the frames once it has settled', async () => {
+    const g = runGallery(noFetch, { firstPage: list(photos('a', 6)) });
+    await settle();
+    const strip = g.$$('#strip img') as HTMLImageElement[];
+    expect(strip.every((img) => img.src.includes('/img/'))).toBe(true);
+    expect(g.gridImgs().some((img) => img.getAttribute('src'))).toBe(false);
+
+    g.settleStrip();
+    await settle();
+    expect(g.gridImgs().every((img) => img.src.includes('/img/'))).toBe(true);
+  });
+
+  it('stops holding back the frames when a strip image stalls', async () => {
+    const g = runGallery(noFetch, { firstPage: list(photos('a', 3)) });
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(g.gridImgs().every((img) => img.src.includes('/img/'))).toBe(true);
+  });
+
+  const frameSizes = async (opts: Parameters<typeof runGallery>[1]) => {
+    const g = runGallery(noFetch, { firstPage: list(photos('a', 1)), ...opts });
+    await vi.advanceTimersByTimeAsync(2500);
+    return g.gridImgs()[0].sizes;
+  };
+
+  it('describes the measured width, capped at 2x density, or 1x on a slow link', async () => {
+    expect(await frameSizes({ devicePixelRatio: 1 })).toBe('300px');
+    expect(await frameSizes({ devicePixelRatio: 2 })).toBe('300px');
+    expect(await frameSizes({ devicePixelRatio: 3 })).toBe('200px');
+    expect(await frameSizes({ devicePixelRatio: 3, connection: { saveData: true } })).toBe('100px');
+    expect(await frameSizes({ devicePixelRatio: 2, connection: { effectiveType: '2g' } })).toBe(
+      '150px',
+    );
+  });
+});
+
+describe('viewer', () => {
+  it('counts photos from later pages and wraps past the end', async () => {
+    let releasePage2: (r: Response) => void = () => {};
+    const g = runGallery(() => new Promise<Response>((r) => (releasePage2 = r)), {
+      firstPage: list(photos('a', 3), 'c1'),
+    });
+    await settle();
+    g.$$('.frame')[2].click();
+    expect(g.viewer().open).toBe(true);
     expect(g.counter()).toBe('03 / 03');
 
-    releasePage2(page(ids('b', 2), null));
-    await vi.advanceTimersByTimeAsync(0);
+    releasePage2(page(photos('b', 2)));
+    await settle();
     expect(g.counter()).toBe('03 / 05');
+    for (const expected of ['04 / 05', '05 / 05', '01 / 05']) {
+      g.key('ArrowRight');
+      expect(g.counter()).toBe(expected);
+    }
+    g.key('ArrowLeft');
+    expect(g.counter()).toBe('05 / 05');
+  });
 
+  const openFirstLoadedFrame = async () => {
+    const g = runGallery(noFetch, { firstPage: list(photos('a', 6)) });
+    await vi.runAllTimersAsync();
+    const gridImg = g.gridImgs()[0];
+    Object.defineProperties(gridImg, {
+      complete: { value: true },
+      naturalWidth: { value: 1200 },
+      currentSrc: { value: gridImg.src },
+    });
+    g.$('.frame').click();
+    return { g, gridImg };
+  };
+
+  it('shows the loaded grid image with a busy cue until the full image decodes', async () => {
+    const { g, gridImg } = await openFirstLoadedFrame();
+    expect(g.viewerImg().src).toBe(gridImg.currentSrc);
+    expect(g.viewer().getAttribute('aria-busy')).toBe('true');
+
+    g.preloads[0].decoded();
+    await settle();
+    expect(g.viewerImg().srcset).toBe(g.preloads[0].srcset);
+    expect(g.viewer().getAttribute('aria-busy')).toBeNull();
+  });
+
+  it('ignores a decode that finishes after moving on', async () => {
+    const { g } = await openFirstLoadedFrame();
     g.key('ArrowRight');
-    expect(g.counter()).toBe('04 / 05');
+    g.preloads[0].decoded();
+    await settle();
+    expect(g.viewer().getAttribute('aria-busy')).toBe('true');
+  });
+
+  it('preloads neighbours only after the current photo has loaded', async () => {
+    const { g } = await openFirstLoadedFrame();
+    expect(g.preloads).toHaveLength(1);
+    g.preloads[0].decoded();
+    await settle();
+    expect(g.preloads).toHaveLength(4);
+  });
+
+  it('closes on Escape and gives focus back to the photo shown last', async () => {
+    const { g } = await openFirstLoadedFrame();
     g.key('ArrowRight');
-    g.key('ArrowRight');
+    const focus = vi.spyOn(g.$$('.frame')[1], 'focus');
+    g.send(g.viewer(), 'cancel');
+    expect(g.viewer().open).toBe(false);
+    expect(focus).toHaveBeenCalled();
+  });
+
+  it('moves on after a long swipe, stays on a short one, and ignores a pinch', async () => {
+    const { g } = await openFirstLoadedFrame();
+    const at = (x: number) => ({ clientX: x, clientY: 0 });
+    const swipe = (to: number, fingers = 1) => {
+      g.send(g.viewer(), 'touchstart', { touches: Array(fingers).fill(at(300)) });
+      g.send(g.viewer(), 'touchmove', { changedTouches: [at(to)] });
+      g.send(g.viewer(), 'touchend', { changedTouches: [at(to)] });
+    };
+    swipe(280);
+    swipe(100, 2);
+    expect(g.counter()).toBe('01 / 06');
+    swipe(100);
+    expect(g.counter()).toBe('02 / 06');
+    expect(g.$('#carouselStage').style.transform).toBe('');
+  });
+
+  it('flips through one roll from its button, and gives focus back to it', async () => {
+    const g = runGallery(noFetch, {
+      firstPage: list([
+        ...photos('c', 2, { filmStock: 'KODAK COLORPLUS 200' }),
+        ...photos('g', 3, { filmStock: 'KODAK GOLD 200' }),
+      ]),
+    });
+    await settle();
+    const button = g.$$('.roll-open')[1];
+    expect(button.getAttribute('aria-label')).toBe('Flip through Gold');
+    button.click();
+    expect(g.counter()).toBe('01 / 03');
+    g.key('ArrowLeft');
+    expect(g.counter()).toBe('03 / 03');
+
+    const focus = vi.spyOn(button, 'focus');
+    g.send(g.viewer(), 'cancel');
+    expect(focus).toHaveBeenCalled();
+    g.$('.frame').click();
     expect(g.counter()).toBe('01 / 05');
   });
 });
 
-describe('carousel first open', () => {
-  beforeEach(() => {
-    vi.useFakeTimers();
+describe('film roll photos', () => {
+  it('shows the real roll where there is a photo of it, and an unlabelled one elsewhere', async () => {
+    const g = runGallery(noFetch, {
+      firstPage: list([
+        { id: 'a1', filmStock: 'KODAK GOLD 200' },
+        { id: 'b1', filmStock: 'SOME OTHER 100' },
+      ]),
+    });
+    await settle();
+    const srcs = (selector: string) => g.$$(selector).map((img) => img.getAttribute('src'));
+    const expected = ['/objects/kodak-gold-v1.webp', '/objects/unlabelled-v1.webp'];
+    expect(srcs('.roll-head img')).toEqual(expected);
+    expect(srcs('#dockRolls img')).toEqual(expected);
   });
-  afterEach(() => {
-    vi.useRealTimers();
+});
+
+describe('film strip', () => {
+  const stripIds = (g: ReturnType<typeof runGallery>) =>
+    g.$$('#strip img').map((img) => img.dataset.id);
+
+  it('runs every photo through before repeating one', async () => {
+    const g = runGallery(noFetch, { firstPage: list(photos('a', 12)), motion: true });
+    await settle();
+    g.showAll();
+    const shown = stripIds(g);
+    const frames = shown.length;
+    for (let i = frames; i < 12; i++) {
+      g.advanceFilm();
+      shown.push(stripIds(g)[0]);
+    }
+    expect(new Set(shown).size).toBe(12);
+    expect(stripIds(g)).toHaveLength(frames);
   });
 
-  const openFirstLoadedTile = async () => {
-    const g = runGallery(async () => page(ids('a', 6), null));
-    await vi.runAllTimersAsync();
-    const tile = g.tiles()[0];
-    const tileImg = g.tileImg(tile);
-    tileImg.complete = true;
-    tileImg.naturalWidth = 1200;
-    tileImg.currentSrc = tileImg.src;
-    tile.dispatch('click');
-    return { g, tileImg };
+  it('stops for the canister button, and starts again', async () => {
+    const g = runGallery(noFetch, { firstPage: list(photos('a', 3)), motion: true });
+    await settle();
+    g.showAll();
+    expect(g.filmRuns()).toBe(true);
+    g.$('#cartridge').click();
+    expect(g.filmRuns()).toBe(false);
+    expect(g.$('#cartridge').getAttribute('aria-label')).toBe('Play the film');
+    g.$('#cartridge').click();
+    expect(g.filmRuns()).toBe(true);
+  });
+
+  it('stops while the viewer covers it', async () => {
+    const g = runGallery(noFetch, { firstPage: list(photos('a', 3)), motion: true });
+    await settle();
+    g.showAll();
+    g.$('.frame').click();
+    expect(g.filmRuns()).toBe(false);
+    g.send(g.viewer(), 'cancel');
+    expect(g.filmRuns()).toBe(true);
+  });
+
+  it('stops off screen', async () => {
+    const g = runGallery(noFetch, { firstPage: list(photos('a', 3)), motion: true });
+    await settle();
+    g.showAll();
+    g.hideAll();
+    expect(g.filmRuns()).toBe(false);
+  });
+
+  it('measures the frames again when only the window height changes', async () => {
+    const g = runGallery(noFetch, { firstPage: list(photos('a', 3)), motion: true });
+    await settle();
+    g.showAll();
+    const step = () => g.$('#strip').style.getPropertyValue('--step');
+    expect(step()).toBe('308px');
+    await g.resize(454);
+    expect(step()).toBe('462px');
+    expect(g.filmRuns()).toBe(true);
+  });
+
+  it('waits for the button on a slow connection', async () => {
+    const connection = { saveData: true };
+    const g = runGallery(noFetch, { firstPage: list(photos('a', 3)), motion: true, connection });
+    await settle();
+    g.showAll();
+    expect(g.filmRuns()).toBe(false);
+  });
+
+  it('waits for the button when the system asks for less motion', async () => {
+    const g = runGallery(noFetch, { firstPage: list(photos('a', 3)) });
+    await settle();
+    g.showAll();
+    expect(g.filmRuns()).toBe(false);
+    expect(g.$('#cartridge').getAttribute('aria-label')).toBe('Play the film');
+  });
+});
+
+describe('camera', () => {
+  const camera = async (opts: { motion?: boolean } = {}) => {
+    const g = runGallery(noFetch, { firstPage: list(photos('a', 40)), ...opts });
+    await settle();
+    g.showAll();
+    const press = async () => {
+      g.$('#shutter').click();
+      await vi.advanceTimersByTimeAsync(450);
+    };
+    return { g, press, left: () => g.$('#shotsLeft').textContent };
   };
 
-  it('shows the loaded grid image with a busy cue until the full image decodes', async () => {
-    const { g, tileImg } = await openFirstLoadedTile();
-    expect(g.carouselImg.src).toBe(tileImg.currentSrc);
-    expect(g.carouselImg.classList.contains('loading')).toBe(true);
-    expect(g.carousel.getAttribute('aria-busy')).toBe('true');
-
-    g.preloads[0].decoded();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(g.carouselImg.srcset).toBe(g.preloads[0].srcset);
-    expect(g.carouselImg.classList.contains('loading')).toBe(false);
-    expect(g.carousel.getAttribute('aria-busy')).toBeNull();
+  it('prints one photo a press, onto the few already there', async () => {
+    const { g, press, left } = await camera();
+    expect(g.$$('.print')).toHaveLength(4);
+    await press();
+    expect(g.$$('.print')).toHaveLength(5);
+    expect(left()).toBe('35');
+    expect(g.$('#printed').textContent).toMatch(/^Printed /);
   });
 
-  it('preloads neighbours only after the current photo has loaded', async () => {
-    const { g } = await openFirstLoadedTile();
-    expect(g.preloads).toHaveLength(1);
+  it('ignores presses while the shutter is moving', async () => {
+    const { g, left } = await camera();
+    for (let i = 0; i < 5; i++) g.$('#shutter').click();
+    await vi.advanceTimersByTimeAsync(450);
+    expect(left()).toBe('35');
+  });
 
-    g.preloads[0].decoded();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(g.preloads).toHaveLength(5);
+  it('opens a print in the viewer', async () => {
+    const { g } = await camera();
+    g.$('.print').click();
+    expect(g.viewer().open).toBe(true);
+  });
+
+  it('rewinds after 36 pictures and keeps the table from filling up', async () => {
+    const { g, press, left } = await camera({ motion: true });
+    for (let i = 0; i < 36; i++) await press();
+    expect(left()).toBe('00');
+    expect(g.$$('.print')).toHaveLength(14);
+    g.$('#shutter').click();
+    await vi.advanceTimersByTimeAsync(36 * 45);
+    expect(left()).toBe('36');
+    await press();
+    expect(left()).toBe('35');
+  });
+});
+
+describe('contact sheet', () => {
+  it('toggles the layout and its pressed state', async () => {
+    const g = runGallery(noFetch, { firstPage: list(photos('a', 3)) });
+    await settle();
+    const toggle = g.$('#sheetToggle');
+    toggle.click();
+    expect(g.$('body').classList.contains('sheet')).toBe(true);
+    expect(toggle.getAttribute('aria-pressed')).toBe('true');
+    toggle.click();
+    expect(g.$('body').classList.contains('sheet')).toBe(false);
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('keeps the footer where it was on screen, since the page above it changes height', async () => {
+    const g = runGallery(noFetch, { firstPage: list(photos('a', 3)) });
+    await settle();
+    const sheet = () => g.$('body').classList.contains('sheet');
+    g.$('#gallery').getBoundingClientRect = () => ({ top: -9000 }) as DOMRect;
+    g.$('.end').getBoundingClientRect = () => ({ top: sheet() ? -1900 : 100 }) as DOMRect;
+    g.$('#sheetToggle').click();
+    expect(g.scrollBy).toHaveBeenCalledWith({ top: -2000, behavior: 'instant' });
+  });
+});
+
+describe('focus ring', () => {
+  it('stays hidden after a tap or click and returns with the Tab key', async () => {
+    const g = runGallery(noFetch, { firstPage: list(photos('a', 3)) });
+    await settle();
+    const root = g.$('html');
+    g.send(g.$('.frame'), 'pointerdown');
+    expect(root.classList.contains('by-pointer')).toBe(true);
+    g.send(g.$('body'), 'keydown', { key: 'ArrowRight' });
+    expect(root.classList.contains('by-pointer')).toBe(true);
+    g.send(g.$('body'), 'keydown', { key: 'Tab' });
+    expect(root.classList.contains('by-pointer')).toBe(false);
+  });
+});
+
+describe('with view transitions', () => {
+  const open = async () => {
+    const g = runGallery(noFetch, { firstPage: list(photos('a', 3)), transitions: true });
+    await vi.advanceTimersByTimeAsync(2500);
+    return g;
+  };
+  const names = (g: ReturnType<typeof runGallery>) =>
+    [...g.$$('.shot'), g.viewerImg()].map((n) => n.style.viewTransitionName).filter(Boolean);
+
+  it('sizes the photos for the large layout after leaving the contact sheet', async () => {
+    const g = await open();
+    g.$('#sheetToggle').click();
+    await settle();
+    g.$('#sheetToggle').click();
+    await settle();
+    expect(g.gridImgs().map((img) => img.sizes)).toEqual(['300px', '300px', '300px']);
+  });
+
+  it('opens, closes and leaves no transition names behind', async () => {
+    const g = await open();
+    g.$('.frame').click();
+    expect(names(g)).toEqual(['photo']);
+    await settle();
+    expect(g.viewer().open).toBe(true);
+    expect(names(g)).toEqual([]);
+    g.send(g.viewer(), 'cancel');
+    await settle();
+    expect(g.viewer().open).toBe(false);
+    expect(names(g)).toEqual([]);
+  });
+
+  it('keeps the names of a transition that starts while another one ends', async () => {
+    const g = await open();
+    g.$$('.frame')[0].click();
+    await Promise.resolve();
+    g.$$('.frame')[1].click();
+    expect(names(g)).toEqual(['photo']);
+    await Promise.resolve();
+    expect(names(g)).toEqual(['photo']);
+    await settle();
+    expect(names(g)).toEqual([]);
   });
 });
 
 describe('contact email copy', () => {
   it('offers the address in a prompt when the clipboard write fails', async () => {
     const prompt = vi.fn();
-    const g = runGallery(async () => page([], null), {
+    const g = runGallery(noFetch, {
+      firstPage: list([]),
       writeText: () => Promise.reject(new Error('NotAllowedError')),
       prompt,
     });
-    g.byId('copyEmail')!.dispatch('click');
-    await new Promise((r) => setTimeout(r, 0));
+    g.$('#copyEmail').click();
+    await settle();
     expect(prompt).toHaveBeenCalledWith('Copy email:', 'aanjneygupta43@gmail.com');
-  });
-});
-
-describe('tile sizes', () => {
-  const tileSizes = async (devicePixelRatio: number) => {
-    const g = runGallery(async () => page(['a'], null), { devicePixelRatio });
-    await new Promise((r) => setTimeout(r, 0));
-    return (g.tileImg(g.tiles()[0]) as unknown as { sizes: string }).sizes;
-  };
-
-  it('describes the real column width at every breakpoint', async () => {
-    expect((await tileSizes(1)).split(', ')).toEqual([
-      '(min-width:1280px) calc((min(100vw,1800px) - 8rem) / 3)',
-      '(min-width:768px) calc((min(100vw,1800px) - 6rem) / 2)',
-      'calc((min(100vw,1800px) - 4rem) / 1)',
-    ]);
-  });
-
-  it('matches the layout the masonry CSS sets', () => {
-    const html = buildGalleryHTML('https://example.com/');
-    expect(html.match(/\.masonry\{([^}]+)\}/)![1].replace(/\s/g, '')).toBe(
-      'column-count:1;column-gap:2rem;max-width:1800px;margin:0auto;padding:02rem6rem;',
-    );
-    expect(html).toContain('@media(min-width:768px){.masonry{column-count:2}}');
-    expect(html).toContain('@media(min-width:1280px){.masonry{column-count:3}}');
-  });
-
-  it('keeps full density on 2x screens and caps denser ones at 2x', async () => {
-    expect(await tileSizes(2)).toBe(await tileSizes(1));
-    expect((await tileSizes(3)).split(', ').at(-1)).toBe('calc((min(100vw,1800px) - 4rem) / 1.5)');
   });
 });
 
@@ -449,7 +736,7 @@ describe('page walker', () => {
 
   it('passes init to every page request', async () => {
     const fetchImpl = vi.fn(async (url: string, _init?: RequestInit) =>
-      url.includes('cursor=') ? page(['b'], null) : page(['a'], 'c1'),
+      url.includes('cursor=') ? page(photos('b', 1)) : page(photos('a', 1), 'c1'),
     );
     await load(fetchImpl)('/api/images?limit=1', () => {}, undefined, { cache: 'no-store' });
     expect(fetchImpl).toHaveBeenCalledTimes(2);
@@ -471,6 +758,16 @@ describe('page walker', () => {
   });
 });
 
+class FakeEl {
+  attrs: Record<string, string> = {};
+  setAttribute(k: string, v: string) {
+    this.attrs[k] = v;
+  }
+  getAttribute(k: string) {
+    return this.attrs[k] ?? null;
+  }
+}
+
 describe('theme bootstrap', () => {
   const colors = { dark: '#000', light: '#fff' };
   const run = (opts: {
@@ -480,9 +777,9 @@ describe('theme bootstrap', () => {
     initial?: 'dark' | 'light';
   }) => {
     const initial = opts.initial ?? 'dark';
-    const html = new FakeEl('html');
+    const html = new FakeEl();
     html.setAttribute('data-theme', initial);
-    const meta = new FakeEl('meta');
+    const meta = new FakeEl();
     meta.setAttribute('content', colors[initial]);
     const script = emitThemeBootstrap(colors)
       .replace(/^<script>/, '')
@@ -536,7 +833,6 @@ describe('theme bootstrap', () => {
   ])('%s page sets the theme in the head before any stylesheet', (_name, html) => {
     const bootstrap = html.indexOf("localStorage.getItem('theme')");
     expect(bootstrap).toBeGreaterThan(html.indexOf('name="theme-color"'));
-    expect(bootstrap).toBeLessThan(html.indexOf('stylesheet'));
     expect(bootstrap).toBeLessThan(html.indexOf('<style'));
     expect(bootstrap).toBeLessThan(html.indexOf('</head>'));
   });

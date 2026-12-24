@@ -7,10 +7,14 @@ Just wanted to build something to document and showcase my film photography jour
 
 ## Features
 
-- Responsive masonry gallery that loads every photo by following the API cursor
-- Gallery order is shuffled on each page load
-- Carousel viewer with `Image.decode()`-based preloading
-- Light/dark theme with shared preference across pages
+- One chapter per film stock, each with its own colours, grouped by place and shuffled within each place on every page load
+- A film strip that runs every photo out of its canister, from negative to positive. Scrolling pulls it faster, and the canister pauses it
+- A button on each roll that flips through just that roll
+- A camera at the end of the page. Its shutter prints your photos onto the table, 36 to a roll
+- Contact sheet view: one button turns the whole page negative with small frames, and back, with a loupe for the mouse
+- Viewer that grows out of the photo you picked, with swipe, arrow keys and `Image.decode()`-based preloading
+- Light and darkroom themes with shared preference across pages
+- All motion is off when the system asks for reduced motion
 - Admin dashboard with drag-and-drop upload, progress tracking, search, inline metadata editing, and stats
 - AVIF/WebP/JPEG negotiation from the `Accept` header
 - Responsive `srcset` with several width breakpoints
@@ -20,7 +24,11 @@ Just wanted to build something to document and showcase my film photography jour
 
 ## Design
 
-Design is inspired by this brilliant page: [objective.framer.website/people](https://objective.framer.website/people). I also browsed through dozens of other portfolios, stock image platforms, and galleries to get a sense of what I'd want in my own project. Vibe coded most of the UI with Claude, lol, and spent way too long battling random CSS properties and HTML structure.
+The gallery takes its colours from the film I shoot. `src/pages/gallery/stocks.ts` maps each stock to a paper, an ink and a photo of the roll. To add a stock, add an entry there. Its photo is optional: put a cut-out, 300 px high, in `src/pages/gallery/photos/`, list it in `index.ts`, and credit it in `CREDITS` there. A stock it does not know still gets its own chapter, in a spare palette.
+
+There is no client framework. Motion uses view transitions and scroll-driven CSS where the browser has them, and the page is complete without them. The type is [Shrikhand](https://fonts.google.com/specimen/Shrikhand) and [Anek Latin](https://fonts.google.com/specimen/Anek+Latin), served by the Worker.
+
+The first version was inspired by [objective.framer.website/people](https://objective.framer.website/people), and the admin pages still look like it. Vibe coded most of the UI with Claude, lol, and spent way too long battling random CSS properties and HTML structure.
 
 | Screen  | Preview                        |
 | ------- | ------------------------------ |
@@ -66,7 +74,7 @@ src/
   photos/lifecycle.ts   Upload, update and delete flows, including the cache purge
   routes/               Hono route modules for gallery, media, admin, and site metadata,
                         plus errors.ts, which turns index failures into HTTP responses
-  pages/gallery/        Public gallery markup, styles and browser script
+  pages/gallery/        Public gallery markup, styles, browser script, film stock palettes and fonts
   pages/admin/          Admin markup, styles and browser scripts (upload and manage)
   pages/shared/         Theme and browser helpers used by both pages
 assets/                 Screenshots used in this README
@@ -153,6 +161,9 @@ Admin requests other than `GET` and `HEAD` must also send an `Origin` header equ
 | GET    | `/img/:id`                   | Public | Resized image (`w`, `q`, `fmt`)                             |
 | GET    | `/sitemap.xml`               | Public | Sitemap of the gallery page and up to 500 resized images    |
 | GET    | `/robots.txt`                | Public | Robots file pointing at the sitemap                         |
+| GET    | `/fonts/:name`               | Public | The two gallery fonts                                       |
+| GET    | `/objects/:name`             | Public | Photos of the film rolls and the camera                     |
+| GET    | `/credits`                   | Public | Photo credits                                               |
 | GET    | `/favicon.svg`               | Public | Favicon                                                     |
 | GET    | `/favicon.ico`               | Public | Redirects to `/favicon.svg`                                 |
 | GET    | `/<admin>/`                  | Admin  | Dashboard UI                                                |
@@ -181,6 +192,8 @@ If the index is down, the admin stats, update, upload and list calls answer 503 
 - Images from `/media/:id` and `/img/:id` are sent with `max-age` of 1 year and `s-maxage` of 1 hour. Image URLs never change bytes.
 - The first request for a size resizes the photo and saves the result in the same R2 bucket under `variants/`. Later edge misses read that small file, so they skip the resize and don't wait for the index. Requests without `w` are not saved. A delete removes every saved size.
 - The gallery's first list page, `/api/images?limit=200`, is cached for 60 s at the edge and 30 s in the browser. Other list pages are not edge-cached, and search results are `private, no-store`.
+- The gallery page streams. Its title and styles go out first, then the first list page inside the HTML, from the same edge entry. If the index takes over 4 s or fails, the page's script requests the list instead.
+- Fonts are `immutable` for a year. Give a changed font a new file name.
 - `www.` requests redirect to the bare host, so the two hosts share one set of cache entries. Route both hosts to the Worker, or remove `canonicalRedirect` in `src/app/security.ts` if you serve only `www`.
 - The gallery page `/` is `no-cache`, so browsers revalidate on every visit.
 - Admin responses are `private, no-store`.

@@ -277,7 +277,8 @@ async function openPage(browser, { width, height, touch }) {
   /** Real input at the element's center: a tap on touch sizes, else a mouse click. */
   const press = async (selector) => {
     const q = JSON.stringify(selector);
-    const point = await evaluate(`(() => {
+    const locate = () =>
+      evaluate(`(() => {
       const el = document.querySelector(${q});
       if (!el) return { error: 'missing' };
       el.scrollIntoView({ block: 'nearest', behavior: 'instant' });
@@ -286,6 +287,12 @@ async function openPage(browser, { width, height, touch }) {
       const hit = document.elementFromPoint(x, y);
       return hit && el.contains(hit) ? { x, y } : { error: 'hidden or covered' };
     })()`);
+    let point = await locate();
+    // The page takes no clicks while a view transition runs, which is under half a second.
+    for (let i = 0; point.error && i < 15; i++) {
+      await sleep(100);
+      point = await locate();
+    }
     assert(!point.error, `${selector} is ${point.error}`);
     if (touch) {
       await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
@@ -382,10 +389,7 @@ async function checkSize(browser, size) {
   await check(name('gallery'), async () => {
     await page.goto('/');
     const total = await page.evaluate(COUNT);
-    await page.waitFor(
-      `document.querySelectorAll('.masonry-item').length === ${total}`,
-      `${total} tiles`,
-    );
+    await page.waitFor(`document.querySelectorAll('.frame').length === ${total}`, `${total} tiles`);
     // Scroll through so that lazy images load.
     await page.evaluate(`(async () => {
       for (let y = 0; y < document.body.scrollHeight; y += innerHeight / 2) {
@@ -395,7 +399,7 @@ async function checkSize(browser, size) {
       scrollTo({ top: 0, behavior: 'instant' });
     })()`);
     await page.waitFor(
-      `[...document.querySelectorAll('.masonry-item img')].every(i => i.complete && i.naturalWidth > 0)`,
+      `[...document.querySelectorAll('.frame img')].every(i => i.complete && i.naturalWidth > 0)`,
       'all images to load',
     );
     assert(await page.evaluate(NO_OVERFLOW), 'page scrolls sideways');
@@ -410,19 +414,85 @@ async function checkSize(browser, size) {
     const after = await page.evaluate(THEME);
     await page.goto('/');
     assert((await page.evaluate(THEME)) === after, 'theme was lost on reload');
-    await page.waitFor(`document.querySelector('.masonry-item img.loaded')`, 'tiles');
+    await page.waitFor(`document.querySelector('.frame.loaded img')`, 'tiles');
     await page.shot(`gallery-${after}`, false);
     await page.press('#themeToggle');
     await page.waitFor(`${THEME} === '${before}'`, 'theme to change back');
     return `${before} to ${after}, kept after reload`;
   });
 
+  await check(name('contact sheet'), async () => {
+    await page.press('#sheetToggle');
+    await page.waitFor(`document.body.classList.contains('sheet')`, 'contact sheet');
+    assert(await page.evaluate(NO_OVERFLOW), 'page scrolls sideways');
+    await page.shot('sheet', false);
+    await page.press('#sheetToggle');
+    await page.waitFor(`!document.body.classList.contains('sheet')`, 'prints');
+    // From the page end, both presses leave the camera in place.
+    const cameraTop = `Math.round(document.getElementById('shutter').getBoundingClientRect().top)`;
+    await page.evaluate(`scrollTo({ top: 1e6, behavior: 'instant' })`);
+    const top = await page.evaluate(cameraTop);
+    for (const on of [true, false]) {
+      await page.press('#sheetToggle');
+      await page.waitFor(`document.body.classList.contains('sheet') === ${on}`, 'sheet to change');
+      await sleep(600);
+      const now = await page.evaluate(cameraTop);
+      assert(Math.abs(now - top) < 3, `camera moved from ${top} to ${now}`);
+      if (on) await page.shot('sheet-end', false);
+    }
+  });
+
+  await check(name('film strip'), async () => {
+    await page.goto('/');
+    // The entrance slide uses `translate`, so `transform` is the running film alone.
+    const position = `new DOMMatrix(getComputedStyle(document.getElementById('strip')).transform).e`;
+    await page.waitFor(`${position} > 0`, 'film to move');
+    await page.press('#cartridge');
+    await sleep(100);
+    const paused = await page.evaluate(position);
+    await sleep(200);
+    assert((await page.evaluate(position)) === paused, 'film moves while paused');
+  });
+
+  await check(name('roll button'), async () => {
+    await page.press('.roll-open');
+    await page.waitFor(`document.getElementById('carousel').open`, 'viewer to open');
+    const inRoll = await page.evaluate(
+      `document.querySelector('.roll').querySelectorAll('.frame').length`,
+    );
+    const total = Number((await page.evaluate(COUNTER)).split('/')[1]);
+    assert(total === inRoll, `viewer has ${total} photos, the roll has ${inRoll}`);
+    await page.press('.carousel-close');
+    await page.waitFor(`!document.getElementById('carousel').open`, 'viewer to close');
+  });
+
+  await check(name('mail'), async () => {
+    await page.press('#mailToggle');
+    await page.waitFor(`document.getElementById('mail').matches(':popover-open')`, 'mail card');
+    await page.shot('mail', false);
+    await page.press('#mailToggle');
+    await page.waitFor(
+      `!document.getElementById('mail').matches(':popover-open')`,
+      'mail card to close',
+    );
+  });
+
+  await check(name('camera'), async () => {
+    await page.press('#shutter');
+    await page.waitFor(`document.querySelectorAll('.print.fresh').length === 1`, 'a print');
+    assert(await page.evaluate(NO_OVERFLOW), 'page scrolls sideways');
+    await sleep(2200); // the print develops
+    await page.shot('camera', false);
+  });
+
   await check(name(`carousel (${touch ? 'tap and swipe' : 'mouse and keys'})`), async () => {
-    await page.press('.masonry-item');
+    await page.press('.frame');
     await page.waitFor(`document.getElementById('carousel').open`, 'viewer to open');
     await page.waitFor(VIEWER_LOADED, 'viewer image');
+    const ring = `getComputedStyle(document.activeElement).outlineStyle`;
+    assert((await page.evaluate(ring)) === 'none', 'focus ring shows after a click');
     const first = Number((await page.evaluate(COUNTER)).split('/')[0]);
-    const total = await page.evaluate(`document.querySelectorAll('.masonry-item').length`);
+    const total = await page.evaluate(`document.querySelectorAll('.frame').length`);
     const at = (step) => ((first - 1 + step) % total) + 1;
     await page.press('.carousel-next');
     await counterStarts(at(1));

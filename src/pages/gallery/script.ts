@@ -4,6 +4,7 @@ import {
   GALLERY_GRID_VARIANTS,
   buildBrowserImageUrlHelper,
 } from '../../domain/imageVariants';
+import type { ListResponse } from '../../types';
 import {
   emitBrowserByIdHelper,
   emitBrowserFetchHelper,
@@ -12,345 +13,775 @@ import {
 } from '../shared/script';
 import { emitThemeToggle } from '../shared/theme';
 import { CLS, CONTACT_EMAIL, ICON, ID } from './markup';
-import { PLACEHOLDER_FADE_MS, THEME_COLORS, TILE_SLOTS } from './styles';
+import { ROLL_PHOTOS } from './photos';
+import { SPARE_TONES, STOCKS, THEME_COLORS } from './stocks';
 
-const CAROUSEL_DETAILS = [
-  ['cameraBody', ICON.photo_camera],
-  ['filmStock', ICON.camera_roll],
-  ['location', ICON.location_on],
-  ['year', ICON.calendar_today],
-];
+/** JSON inside a script tag. Escaping "<" stops a caption from closing the tag. */
+const inlineJson = (value: unknown) => JSON.stringify(value).replaceAll('<', '\\u003c');
 
-export function buildGalleryScript(): string {
+/** Only what the page shows, because it ships inside the HTML. */
+const toBrowserPage = ({ items, cursor }: ListResponse) => ({
+  cursor,
+  items: items.map(
+    ({ id, width, height, alt, placeholder, cameraBody, filmStock, location, year }) => ({
+      id,
+      width,
+      height,
+      alt,
+      placeholder,
+      cameraBody,
+      filmStock,
+      location,
+      year,
+    }),
+  ),
+});
+
+export function buildGalleryScript(firstPage: ListResponse | null = null): string {
   return wrapClientIife(`${emitBrowserByIdHelper()}
 ${buildBrowserImageUrlHelper()}
-  var ESC_CHARS = /[&<>"']/g;
-  var ESC_ENTITIES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
-  function esc(s) {
-    return String(s).replace(ESC_CHARS, function(ch) { return ESC_ENTITIES[ch]; });
-  }
-  function imageSrcset(id, variants) {
-    return variants.map(function(variant) {
-      return imageUrl(id, variant) + ' ' + variant.width + 'w';
-    }).join(', ');
-  }
 ${emitBrowserFetchHelper()}
 ${emitBrowserPageWalker()}
 ${emitThemeToggle(THEME_COLORS)}
 
-  var grid = byId('${ID.grid}');
-  var carousel = byId('${ID.carousel}');
-  var cImg = byId('${ID.carouselImg}');
-  var cDetails = byId('${ID.carouselDetails}');
-  var cCounter = byId('${ID.carouselCounter}');
-  var prevBtn = document.querySelector('.${CLS.carouselPrev}');
-  var nextBtn = document.querySelector('.${CLS.carouselNext}');
-  var closeBtn = document.querySelector('.${CLS.carouselClose}');
-  var emailToast = byId('${ID.emailToast}');
-  var contactBtn = byId('${ID.contactBtn}');
-  var copyEmailBtn = byId('${ID.copyEmail}');
-  var copyLabel = byId('${ID.copyLabel}');
+  const FIRST_PAGE = ${inlineJson(firstPage && toBrowserPage(firstPage))};
+  const STOCKS = ${JSON.stringify(STOCKS)};
+  const SPARE_TONES = ${JSON.stringify(SPARE_TONES)};
+  const DEFAULT_VARIANT = ${JSON.stringify(GALLERY_GRID_DEFAULT_VARIANT)};
+  const VARIANTS = ${JSON.stringify(GALLERY_GRID_VARIANTS)};
+  const CONTACT_EMAIL = ${JSON.stringify(CONTACT_EMAIL)};
+  /* The strip never stops moving, so it takes smaller images than the frames. */
+  const STRIP_SOFTNESS = 1.4;
+  const STRIP_SPEED = 38;
+  /* Scrolling pulls the film faster, up to this many times. */
+  const STRIP_MAX_RATE = 10;
+  /* One perforation. A frame advance must be a multiple, or the holes jump when a frame is reused. */
+  const PERFORATION = 22;
+  const ROLL_LENGTH = 36;
+  const MAX_PRINTS = 14;
+  /* Also keeps the flash under three a second, the limit for photosensitive viewers. */
+  const SHOT_MS = 450;
+  /* The strip is the first screen. On slow links it gets the bandwidth first, for at most this long. */
+  const STRIP_TIMEOUT_MS = 2500;
+  const LOUPE_ZOOM = 3;
+  const LOUPE_RADIUS = 120;
 
-  var GRID_DEFAULT_VARIANT = ${JSON.stringify(GALLERY_GRID_DEFAULT_VARIANT)};
-  var GRID_VARIANTS = ${JSON.stringify(GALLERY_GRID_VARIANTS)};
-  var CONTACT_EMAIL = ${JSON.stringify(CONTACT_EMAIL)};
-  var CAROUSEL_DETAILS = ${JSON.stringify(CAROUSEL_DETAILS)};
-  var FIRST_SCREEN_TIMEOUT_MS = 4000;
-  /* Tiles load at most 2x density. A 3x phone would fetch about 3 times the bytes for little visible gain. */
-  var MAX_TILE_DENSITY = 2;
-  var densityCut = Math.max(1, devicePixelRatio / MAX_TILE_DENSITY);
-  var TILE_SIZES = ${JSON.stringify(TILE_SLOTS)}.map(function(slot) {
-    return slot.media + 'calc((' + slot.row + ') / ' + slot.columns * densityCut + ')';
-  }).join(', ');
+  const grid = byId('${ID.grid}');
+  const strip = byId('${ID.strip}');
+  const dockRolls = byId('${ID.dockRolls}');
+  const dockCount = byId('${ID.dockCount}');
+  const sheetToggle = byId('${ID.sheetToggle}');
+  const shutter = byId('${ID.shutter}');
+  const cartridge = byId('${ID.cartridge}');
+  const table = byId('${ID.table}');
+  const end = shutter.parentElement;
+  const shotsLeft = byId('${ID.shotsLeft}');
+  const loupe = byId('${ID.loupe}');
+  const loupeImg = loupe.querySelector('img');
+  const carousel = byId('${ID.carousel}');
+  const stage = byId('${ID.carouselStage}');
+  const cImg = byId('${ID.carouselImg}');
+  const cPlace = byId('${ID.carouselPlace}');
+  const cDetails = byId('${ID.carouselDetails}');
+  const cCounter = byId('${ID.carouselCounter}');
+  const copyLabel = byId('${ID.copyLabel}');
 
-  var allItems = [];
-  var currentIndex = -1;
-  var touchStartX = 0;
-  var touchStartY = 0;
-  var lastFocus = null;
-  var tileImgs = {};
-  /* null until the first page is laid out, then the count of first-screen images still loading. */
-  var firstScreenLeft = null;
-  var waitingTiles = [];
-  var imgCache = {};
-  var toastTimer = null;
+  const connection = navigator.connection || {};
+  const isSlowLink = !!connection.saveData || /2g/.test(connection.effectiveType || '');
+  /* Frames load at most 2x density, or 1x on a slow link. A 3x phone would fetch about 3 times the bytes for little visible gain. */
+  const densityCut = Math.max(1, devicePixelRatio / (isSlowLink ? 1 : 2));
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
-  function setTileSrc(img, id) {
-    img.src = imageUrl(id, GRID_DEFAULT_VARIANT);
-    img.srcset = imageSrcset(id, GRID_VARIANTS);
+  /* Rolls in page order. Each holds its places, and each place its photos. */
+  const rolls = [];
+  /* Every photo in page order. The viewer walks this. */
+  let order = [];
+  let currentId = null;
+  const frames = new Map();
+  const preloaded = new Map();
+
+  function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text) node.textContent = text;
+    return node;
   }
 
-  /* Offscreen tiles wait for the first screen, so on slow links they don't split its bandwidth. */
-  function releaseWaitingTiles() {
-    firstScreenLeft = 0;
-    while (waitingTiles.length) {
-      var t = waitingTiles.shift();
-      setTileSrc(t.img, t.id);
+  /* Stored captions are mostly capitals, which the display face can't carry. Mixed case and names like HP5 are left alone. */
+  function titleCase(text) {
+    if (text !== text.toUpperCase() && text !== text.toLowerCase()) return text;
+    return text.replace(/\\S+/g, (word) =>
+      /\\d/.test(word) ? word.toUpperCase() : word.toLowerCase().replace(/(^|[(-])\\S/g, (ch) => ch.toUpperCase()));
+  }
+  function setSources(img, id, cssWidth) {
+    img.sizes = Math.ceil(cssWidth / densityCut) + 'px';
+    img.srcset = VARIANTS.map((v) => imageUrl(id, v) + ' ' + v.width + 'w').join(', ');
+    img.src = imageUrl(id, DEFAULT_VARIANT);
+  }
+
+  function shuffle(list) {
+    for (let i = list.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [list[i], list[j]] = [list[j], list[i]];
     }
-  }
-  function firstScreenSettled() {
-    if (firstScreenLeft > 0 && --firstScreenLeft === 0) releaseWaitingTiles();
+    return list;
   }
 
-  /* .masonry uses CSS columns, which fill top to bottom, so measure what is on screen. */
-  function startTileLoads(tiles) {
-    if (firstScreenLeft !== null) {
-      for (var i = 0; i < tiles.length; i++) {
-        if (firstScreenLeft > 0) waitingTiles.push(tiles[i]);
-        else setTileSrc(tiles[i].img, tiles[i].id);
-      }
-      return;
-    }
-    firstScreenLeft = 0;
-    for (var j = 0; j < tiles.length; j++) {
-      var t = tiles[j];
-      if (t.el.getBoundingClientRect().top < innerHeight) {
-        firstScreenLeft++;
-        t.img.loading = 'eager';
-        t.img.fetchPriority = 'high';
-        t.img.addEventListener('load', firstScreenSettled);
-        t.img.addEventListener('error', firstScreenSettled);
-        setTileSrc(t.img, t.id);
-      } else {
-        waitingTiles.push(t);
-      }
-    }
-    if (firstScreenLeft === 0) releaseWaitingTiles();
-    else setTimeout(releaseWaitingTiles, FIRST_SCREEN_TIMEOUT_MS);
+  /* Runs update inside a view transition where that is supported and wanted. */
+  let lastMorph = 0;
+  const named = new Set();
+  function nameForMorph(node, name) {
+    node.style.viewTransitionName = name;
+    named.add(node);
+  }
+  function clearMorph() {
+    named.forEach((node) => { node.style.viewTransitionName = ''; });
+    named.clear();
+    document.documentElement.classList.remove('dark-switch');
+  }
+  /* prepare marks the old state. A morph that starts during another one ends it, and only the last cleans up. */
+  function morph(prepare, update) {
+    if (!document.startViewTransition || calm.matches) return update();
+    const id = ++lastMorph;
+    clearMorph();
+    prepare();
+    const transition = document.startViewTransition(update);
+    transition.ready.catch(() => {});
+    const done = () => { if (id === lastMorph) clearMorph(); };
+    transition.finished.then(done, done);
   }
 
-  function renderItems(items) {
-    var frag = document.createDocumentFragment();
-    var tiles = [];
-    for (var i = 0; i < items.length; i++) {
-      var item = items[i];
-      var el = document.createElement('div');
-      el.className = 'masonry-item';
-      el.setAttribute('role','button');
-      el.setAttribute('tabindex','0');
-      el.setAttribute('aria-label','View photograph' + (item.location ? ' from ' + item.location : ''));
+  /* ---- Photos ---- */
 
-      var wrap = document.createElement('div');
-      wrap.className = 'img-wrap';
-      wrap.style.aspectRatio = item.width && item.height ? item.width + ' / ' + item.height : '3 / 2';
-
-      var ph = document.createElement('div');
-      ph.className = 'ph';
-      if (item.placeholder) ph.style.background = item.placeholder;
-      wrap.appendChild(ph);
-
-      var img = document.createElement('img');
-      img.loading = 'lazy';
-      img.decoding = 'async';
-      img.alt = item.alt || 'Film photograph';
-      img.sizes = TILE_SIZES;
-      tiles.push({ el: el, img: img, id: item.id });
-      (function(phEl, imgEl) {
-        imgEl.addEventListener('load', function() {
-          phEl.style.opacity = '0';
-          setTimeout(function(){ phEl.remove(); }, ${PLACEHOLDER_FADE_MS});
-          imgEl.classList.add('loaded');
-        });
-      })(ph, img);
-
-      tileImgs[item.id] = img;
-      wrap.appendChild(img);
-      el.appendChild(wrap);
-
-      var caption = document.createElement('div');
-      caption.className = 'caption';
-      var parts = [];
-      if (item.location) parts.push(item.location);
-      if (item.year) parts.push(item.year);
-      if (parts.length) {
-        var p = document.createElement('p');
-        p.textContent = parts.join(' \\u2022 ');
-        caption.appendChild(p);
-      }
-      el.appendChild(caption);
-
-      (function(itemId) {
-        el.addEventListener('click', function(){ openCarousel(itemId); });
-        el.addEventListener('keydown', function(e){
-          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openCarousel(itemId); }
-        });
-      })(item.id);
-
-      frag.appendChild(el);
-    }
-    grid.appendChild(frag);
-    startTileLoads(tiles);
+  function rollFor(item) {
+    const raw = (item.filmStock || '').trim();
+    const stock = STOCKS.find((s) => raw.toUpperCase().includes(s.match));
+    const name = stock ? stock.name : titleCase(raw) || 'Loose frames';
+    let roll = rolls.find((r) => r.name === name);
+    if (roll) return roll;
+    const spares = rolls.filter((r) => r.rank === STOCKS.length).length;
+    roll = {
+      name,
+      label: stock ? [stock.maker, stock.name, stock.iso].join(' ') : name,
+      photo: (stock && stock.photo) || ${JSON.stringify(ROLL_PHOTOS.unlabelled)},
+      tone: stock ? stock.tone : SPARE_TONES[spares % SPARE_TONES.length],
+      rank: stock ? STOCKS.indexOf(stock) : STOCKS.length,
+      number: rolls.length + 1,
+      places: [],
+    };
+    rolls.push(roll);
+    return roll;
   }
 
-  function shuffle(arr) {
-    for (var i = arr.length - 1; i > 0; i--) {
-      var j = Math.floor(Math.random() * (i + 1));
-      var tmp = arr[i]; arr[i] = arr[j]; arr[j] = tmp;
-    }
-    return arr;
-  }
-
-  function messageEl(text) {
-    var div = document.createElement('div');
-    div.className = 'gallery-message';
-    div.textContent = text;
-    return div;
-  }
-
-  function fetchInitial() {
-    var failed = false;
-    var seenIds = {};
-    forEachImagePage(${JSON.stringify(GALLERY_FIRST_PAGE_PATH)}, function(items) {
-      /* Pages can overlap when photos are added or deleted between requests. */
-      var page = shuffle(items.filter(function(item) {
-        if (seenIds[item.id]) return false;
-        seenIds[item.id] = true;
-        return true;
-      }));
-      allItems = allItems.concat(page);
-      renderItems(page);
-      if (carousel.open && currentIndex >= 0) updateMeta(currentIndex);
-    }, function() {
-      failed = true;
-    }).then(function() {
-      if (!allItems.length) {
-        grid.appendChild(messageEl(failed ? 'Photos didn\\'t load. Refresh the page to try again.' : 'No photos yet.'));
-      }
+  function addItems(items) {
+    items.forEach((item) => {
+      item.place = titleCase((item.location || '').trim());
+      const roll = rollFor(item);
+      item.roll = roll;
+      let place = roll.places.find((p) => p.name === item.place);
+      if (!place) roll.places.push((place = { name: item.place, items: [], isNew: true }));
+      place.items.push(item);
     });
+    rolls.sort((a, b) => a.rank - b.rank);
+    /* Places already on the page keep their order, so a later page never moves what someone is looking at. */
+    rolls.forEach((roll) => {
+      const fresh = roll.places.filter((place) => place.isNew).sort((a, b) => b.items.length - a.items.length);
+      roll.places = roll.places.filter((place) => !place.isNew).concat(fresh);
+      fresh.forEach((place) => { place.isNew = false; });
+    });
+    order = rolls.flatMap((roll) => roll.places.flatMap((place) => place.items));
   }
 
-  /* The viewer has no density cap, so a dense phone shows the tile image until the sharper one loads. */
-  function preloadImage(id) {
-    if (imgCache[id]) return imgCache[id];
-    var img = new Image();
-    setTileSrc(img, id);
-    img.sizes = '90vw';
-    imgCache[id] = img;
+
+  function rollPhoto(roll) {
+    const img = el('img', 'can');
+    img.width = roll.photo.width;
+    img.height = 300;
+    img.src = roll.photo.src;
+    img.alt = '';
     return img;
   }
 
-  function preloadNeighbors(idx) {
-    var offsets = [-2, -1, 1, 2];
-    for (var o = 0; o < offsets.length; o++) {
-      var ni = (idx + offsets[o] + allItems.length) % allItems.length;
-      if (ni !== idx && allItems[ni]) preloadImage(allItems[ni].id);
-    }
-  }
-
-  function updateMeta(idx) {
-    var item = allItems[idx];
-    var html = '';
-    CAROUSEL_DETAILS.forEach(function(d) {
-      if (!item[d[0]]) return;
-      html += '<div class="detail-item"><span class="material-symbols-outlined" aria-hidden="true">' + d[1] + '</span><span>' + esc(item[d[0]]) + '</span></div>';
+  function buildRoll(roll) {
+    const section = el('section', 'roll');
+    section.id = 'roll-' + roll.number;
+    section.dataset.tone = roll.tone;
+    const head = el('div', 'roll-head');
+    const title = el('h2', '', roll.name);
+    title.style.setProperty('--len', Math.max(roll.name.length, 6));
+    const open = el('button', 'roll-open');
+    open.type = 'button';
+    open.innerHTML = ${JSON.stringify(ICON.carousel)};
+    open.title = 'Flip through ' + roll.name;
+    open.setAttribute('aria-label', open.title);
+    open.addEventListener('click', () => {
+      const first = playlistOf(roll)[0];
+      launch(first, { roll, focus: open });
     });
-    cDetails.innerHTML = html;
-    cCounter.textContent = String(idx+1).padStart(2,'0') + ' / ' + String(allItems.length).padStart(2,'0');
+    head.append(rollPhoto(roll), title, open);
+    roll.wall = el('div', 'wall');
+    section.append(head, roll.wall);
+    roll.section = section;
+    middle.observe(section);
+
+    const link = el('a');
+    link.href = '#' + section.id;
+    link.dataset.tone = roll.tone;
+    link.setAttribute('aria-label', roll.name);
+    link.title = roll.name;
+    link.append(rollPhoto(roll));
+    roll.link = link;
   }
 
-  function showCarouselIndex(idx) {
-    if (idx < 0 || idx >= allItems.length) return;
-    currentIndex = idx;
-    var item = allItems[idx];
-    updateMeta(idx);
-    if (!carousel.open) carousel.showModal();
-    document.body.style.overflow = 'hidden';
+  function buildFrame(item) {
+    const frame = el('button', 'frame');
+    frame.type = 'button';
+    frame.dataset.id = item.id;
+    const ratio = item.width && item.height ? item.width / item.height : 1.5;
+    item.ratio = ratio;
+    frame.style.setProperty('--ar', ratio.toFixed(4));
+    if (item.placeholder) frame.style.setProperty('--ph', item.placeholder);
+    const shot = el('span', 'shot');
+    const img = el('img');
+    img.loading = 'lazy';
+    img.decoding = 'async';
+    img.alt = item.alt || 'Film photograph';
+    img.addEventListener('load', () => frame.classList.add('loaded'));
+    shot.append(img);
+    const cap = el('span', 'cap');
+    cap.append(el('span', '', item.place), el('span', '', item.year));
+    frame.append(shot, cap);
+    frames.set(item.id, { frame, shot, img });
+    return frame;
+  }
 
-    var pre = preloadImage(item.id);
+  /* Inserts what is missing and leaves nodes in place. Reinserting one would drop its focus and replay its animation. */
+  function fill(parent, nodes) {
+    let next = parent.firstChild;
+    nodes.forEach((node) => {
+      if (node === next) next = next.nextSibling;
+      else parent.insertBefore(node, next);
+    });
+  }
+
+  function layOut() {
+    fill(grid, rolls.map((roll) => {
+      if (!roll.section) buildRoll(roll);
+      fill(roll.wall, playlistOf(roll).map((item) => (frames.get(item.id) || { frame: buildFrame(item) }).frame));
+      return roll.section;
+    }));
+    fill(dockRolls, rolls.map((roll) => roll.link));
+    shutter.disabled = sheetToggle.disabled = cartridge.disabled = false;
+  }
+
+  /* Reads every width first, then writes, so the browser lays out once. */
+  function loadFrames(items) {
+    items
+      .map((item) => [frames.get(item.id).img, item.id, frames.get(item.id).shot.getBoundingClientRect().width])
+      .forEach(([img, id, width]) => setSources(img, id, width));
+  }
+
+  /* ---- The film strip ---- */
+
+  const reel = { items: [], next: 0, step: 0, width: 0, rate: 1, visible: false, advance: null };
+  reel.paused = calm.matches || isSlowLink;
+
+  function showOnStrip(img) {
+    const item = reel.items[reel.next++ % reel.items.length];
+    /* Later pages join the queue on the next lap. */
+    if (reel.next % reel.items.length === 0) { reel.items = shuffle(order.slice()); reel.next = 0; }
+    img.dataset.id = item.id;
+    img.removeAttribute('srcset');
+    img.removeAttribute('src');
+    img.style.background = item.placeholder || '';
+    setSources(img, item.id, reel.width / STRIP_SOFTNESS);
+  }
+
+  function fillStrip() {
+    if (!reel.items.length) reel.items = shuffle(order.slice());
+    strip.replaceChildren(el('img'));
+    reel.width = strip.firstChild.getBoundingClientRect().width;
+    reel.step = Math.ceil((reel.width + 8) / PERFORATION) * PERFORATION;
+    if (reel.advance) reel.advance.cancel();
+    reel.advance = null;
+    strip.style.setProperty('--step', reel.step + 'px');
+    const imgs = Array.from({ length: Math.ceil(innerWidth / reel.step) + 2 }, () => {
+      const img = el('img');
+      img.alt = '';
+      img.decoding = 'async';
+      return img;
+    });
+    strip.replaceChildren(...imgs);
+    return new Promise((resolve) => {
+      let left = 0;
+      imgs.forEach((img, i) => {
+        /* The first two wait in the canister. */
+        if (i > 1) {
+          left++;
+          img.fetchPriority = 'high';
+          const settle = () => --left === 0 && resolve();
+          img.addEventListener('load', settle, { once: true });
+          img.addEventListener('error', settle, { once: true });
+        }
+        showOnStrip(img);
+      });
+      setTimeout(resolve, STRIP_TIMEOUT_MS);
+    });
+  }
+
+  /* Moves the film by one frame. The browser's compositor runs it, so script only works between frames. */
+  function advanceFilm() {
+    const advance = strip.animate(
+      [{ transform: 'translateX(0)' }, { transform: 'translateX(' + reel.step + 'px)' }],
+      { duration: (reel.step / STRIP_SPEED) * 1000, fill: 'forwards' },
+    );
+    advance.updatePlaybackRate(reel.rate);
+    advance.onfinish = () => {
+      /* The frame that left on the right goes back into the canister with the next photo. */
+      const img = strip.lastElementChild;
+      strip.prepend(img);
+      img.fetchPriority = 'auto';
+      showOnStrip(img);
+      advance.cancel();
+      advanceFilm();
+    };
+    reel.advance = advance;
+  }
+  function runFilm() {
+    if (!reel.step) return;
+    if (reel.paused || !reel.visible || carousel.open) {
+      if (reel.advance) reel.advance.pause();
+    } else if (reel.advance) reel.advance.play();
+    else advanceFilm();
+  }
+  function setFilmPaused(paused) {
+    reel.paused = paused;
+    cartridge.classList.toggle('paused', paused);
+    cartridge.setAttribute('aria-label', paused ? 'Play the film' : 'Pause the film');
+    runFilm();
+  }
+  setFilmPaused(reel.paused);
+  cartridge.addEventListener('click', () => setFilmPaused(!reel.paused));
+  new IntersectionObserver((entries) => {
+    reel.visible = entries[entries.length - 1].isIntersecting;
+    runFilm();
+  }).observe(cartridge);
+  function setFilmRate(rate) {
+    reel.rate = rate;
+    if (reel.advance) reel.advance.updatePlaybackRate(rate);
+  }
+  let lastScroll = scrollY;
+  let coast = 0;
+  document.addEventListener('scroll', () => {
+    if (reel.visible) setFilmRate(Math.min(1 + Math.abs(scrollY - lastScroll) / 6, STRIP_MAX_RATE));
+    lastScroll = scrollY;
+    clearTimeout(coast);
+    coast = setTimeout(setFilmRate, 120, 1);
+  }, { passive: true });
+  let resizeTimer = 0;
+  let stripFor = innerWidth;
+  addEventListener('resize', () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      /* Phones also resize when the address bar hides. That leaves the frames as they are. */
+      if (!reel.step) return;
+      const frameWidth = strip.firstElementChild.getBoundingClientRect().width;
+      if (innerWidth === stripFor && frameWidth === reel.width) return;
+      stripFor = innerWidth;
+      fillStrip();
+      runFilm();
+    }, 200);
+  });
+  strip.addEventListener('click', (e) => {
+    const item = order.find((candidate) => candidate.id === e.target.dataset.id);
+    if (item) launch(item, { node: e.target, focus: cartridge });
+  });
+
+  /* ---- What is on screen ---- */
+
+  const seen = new IntersectionObserver((entries) => {
+    entries.forEach((entry) => {
+      if (!entry.isIntersecting) return;
+      entry.target.classList.add('seen');
+      seen.unobserve(entry.target);
+    });
+  }, { rootMargin: '0px 0px -8% 0px' });
+
+  /* Whatever crosses the middle of the screen: a roll lights its canister, a frame sets the counter. */
+  const middle = new IntersectionObserver((entries) => {
+    entries.forEach(({ target, isIntersecting }) => {
+      const roll = rolls.find((r) => r.section === target);
+      if (roll) {
+        if (isIntersecting) roll.link.setAttribute('aria-current', 'true');
+        else roll.link.removeAttribute('aria-current');
+      } else if (isIntersecting) {
+        const index = order.findIndex((item) => item.id === target.dataset.id);
+        dockCount.textContent = String(index + 1).padStart(2, '0');
+      }
+    });
+  }, { rootMargin: '-50% 0px -50% 0px' });
+
+  /* ---- Loading ---- */
+
+  function start() {
+    const known = new Set();
+    let failed = false;
+    let stripSettled = null;
+    return forEachImagePage(${JSON.stringify(GALLERY_FIRST_PAGE_PATH)}, (items) => {
+      /* Pages can overlap when photos are added or deleted between requests. */
+      const page = shuffle(items.filter((item) => !known.has(item.id) && known.add(item.id)));
+      if (!page.length) return;
+      addItems(page);
+      layOut();
+      page.forEach((item) => {
+        const { frame } = frames.get(item.id);
+        seen.observe(frame);
+        middle.observe(frame);
+      });
+      stripSettled = stripSettled || fillStrip();
+      stripSettled.then(() => loadFrames(page));
+      runFilm();
+      if (!prints) nearEnd.observe(end);
+      if (carousel.open) showDetails();
+    }, () => { failed = true; }, undefined, FIRST_PAGE).then(() => {
+      if (order.length) return;
+      grid.append(el('p', 'message', failed ? "Photos didn't load. Refresh the page to try again." : 'No photos yet.'));
+    });
+  }
+
+  /* ---- Viewer ---- */
+
+  /* What opened the viewer: a grid frame, a strip or table photo (node), or a roll's button (roll). */
+  let opener = {};
+  const playlistOf = (roll) => roll.places.flatMap((place) => place.items);
+  const playlist = () => (opener.roll ? playlistOf(opener.roll) : order);
+  const at = (offset) => {
+    const list = playlist();
+    const index = list.findIndex((item) => item.id === currentId);
+    return list[(index + offset + list.length * 2) % list.length];
+  };
+
+  /* The viewer has no density cap, so a dense phone shows the grid image until the sharper one loads. */
+  function preload(item) {
+    if (preloaded.has(item.id)) return preloaded.get(item.id);
+    const img = new Image();
+    img.sizes = Math.ceil(Math.min(innerWidth * 0.95, innerHeight * 0.8 * item.ratio)) + 'px';
+    img.srcset = VARIANTS.map((v) => imageUrl(item.id, v) + ' ' + v.width + 'w').join(', ');
+    img.src = imageUrl(item.id, DEFAULT_VARIANT);
+    preloaded.set(item.id, img);
+    return img;
+  }
+
+  function showDetails() {
+    const item = at(0);
+    const list = playlist();
+    const place = item.place || item.roll.name;
+    cPlace.textContent = place;
+    cPlace.style.setProperty('--len', Math.max(place.length, 8));
+    cDetails.textContent = [item.filmStock ? item.roll.label : '', [titleCase(item.cameraBody || ''), item.year].filter(Boolean).join(', ')].filter(Boolean).join('\\n');
+    cCounter.textContent = String(list.indexOf(item) + 1).padStart(2, '0') + ' / ' + String(list.length).padStart(2, '0');
+  }
+
+  function show(item) {
+    currentId = item.id;
+    showDetails();
+    carousel.dataset.tone = item.roll.tone;
+    carousel.style.setProperty('--ar', item.ratio.toFixed(4));
+    carousel.style.setProperty('--ph', item.placeholder || '#222');
     cImg.alt = item.alt || 'Film photograph';
 
-    function showFull() {
-      if (currentIndex !== idx) return;
-      cImg.srcset = pre.srcset;
-      cImg.sizes = pre.sizes;
-      cImg.src = pre.src;
+    const full = preload(item);
+    const showFull = () => {
+      if (currentId !== item.id) return;
+      cImg.srcset = full.srcset;
+      cImg.sizes = full.sizes;
+      cImg.src = full.src;
       cImg.classList.remove('loading');
       carousel.removeAttribute('aria-busy');
-      preloadNeighbors(idx);
-    }
-
-    if (pre.complete && pre.naturalWidth > 0) {
-      showFull();
-    } else {
-      var tile = tileImgs[item.id];
-      cImg.srcset = '';
-      if (tile && tile.complete && tile.naturalWidth > 0) cImg.src = tile.currentSrc;
-      else cImg.removeAttribute('src');
-      cImg.classList.add('loading');
-      carousel.setAttribute('aria-busy', 'true');
-      pre.decode().then(showFull, showFull);
-    }
+      (isSlowLink ? [1] : [1, -1, 2]).forEach((offset) => preload(at(offset)));
+    };
+    if (full.complete && full.naturalWidth > 0) return showFull();
+    const { img } = frames.get(item.id);
+    cImg.removeAttribute('srcset');
+    if (img.complete && img.naturalWidth > 0) cImg.src = img.currentSrc;
+    else cImg.removeAttribute('src');
+    cImg.classList.add('loading');
+    carousel.setAttribute('aria-busy', 'true');
+    full.decode().then(showFull, showFull);
   }
 
-  function openCarousel(id) {
-    var idx = -1;
-    for (var i = 0; i < allItems.length; i++) { if (allItems[i].id === id) { idx = i; break; } }
-    if (idx !== -1) {
-      lastFocus = document.activeElement;
-      showCarouselIndex(idx);
+  function step(by) {
+    show(at(by));
+    stage.style.transform = '';
+    if (!calm.matches && cImg.animate) {
+      cImg.animate(
+        [{ transform: 'translateX(' + by * 12 + 'vw)', opacity: 0 }, { transform: 'none', opacity: 1 }],
+        { duration: 320, easing: 'cubic-bezier(.16,1,.3,1)' },
+      );
     }
   }
 
-  function closeCarousel() {
-    if (carousel.open) carousel.close();
-    document.body.style.overflow = '';
+  /* The photo and the viewer image share a name for one transition, so one grows out of the other. */
+  function swap(from, to, update) {
+    morph(
+      () => { if (from && to) nameForMorph(from, 'photo'); },
+      () => {
+        clearMorph();
+        if (from && to) nameForMorph(to, 'photo');
+        update();
+      },
+    );
   }
 
-  initThemeToggle();
+  function launch(item, from) {
+    swap(from.node, cImg, () => {
+      hideLoupe();
+      opener = { id: item.id, ...from };
+      show(item);
+      document.documentElement.style.overflow = 'hidden';
+      carousel.showModal();
+      runFilm();
+    });
+  }
 
-  carousel.addEventListener('close', function() {
-    document.body.style.overflow = '';
-    if (lastFocus && document.contains(lastFocus)) lastFocus.focus();
-  });
-  carousel.addEventListener('click', function(e) {
-    if (e.target === carousel || !e.target.closest('.${CLS.carouselContent}')) closeCarousel();
-  });
-  closeBtn.addEventListener('click', function(e){ e.stopPropagation(); closeCarousel(); });
-  prevBtn.addEventListener('click', function(e){
-    e.stopPropagation();
-    showCarouselIndex((currentIndex - 1 + allItems.length) % allItems.length);
-  });
-  nextBtn.addEventListener('click', function(e){
-    e.stopPropagation();
-    showCarouselIndex((currentIndex + 1) % allItems.length);
-  });
-  cImg.addEventListener('click', function(e){ e.stopPropagation(); });
-  document.addEventListener('keydown', function(e){
+  function closeViewer() {
     if (!carousel.open) return;
-    if (e.key === 'ArrowRight') showCarouselIndex((currentIndex + 1) % allItems.length);
-    if (e.key === 'ArrowLeft') showCarouselIndex((currentIndex - 1 + allItems.length) % allItems.length);
+    const { frame, shot } = frames.get(currentId);
+    const { inGrid, id, focus } = opener;
+    /* From the grid, close onto the photo shown last. From elsewhere, go back to where the visitor was. */
+    const node = inGrid ? shot : id === currentId && opener.node;
+    swap(node && cImg, node, () => {
+      carousel.close();
+      if (inGrid) {
+        const { top, bottom } = frame.getBoundingClientRect();
+        if (top < 0 || bottom > innerHeight) frame.scrollIntoView({ block: 'center', behavior: 'instant' });
+      }
+      (inGrid ? frame : focus).focus({ preventScroll: true });
+      runFilm();
+    });
+  }
+
+  grid.addEventListener('click', (e) => {
+    const frame = e.target.closest('.frame');
+    if (!frame) return;
+    const item = order.find((candidate) => candidate.id === frame.dataset.id);
+    launch(item, { node: frames.get(item.id).shot, inGrid: true });
   });
-  carousel.addEventListener('touchstart', function(e){
-    if (e.touches[0]) { touchStartX = e.touches[0].clientX; touchStartY = e.touches[0].clientY; }
-  });
-  carousel.addEventListener('touchend', function(e){
-    var touch = e.changedTouches[0]; if (!touch) return;
-    var dx = touch.clientX - touchStartX;
-    var dy = touch.clientY - touchStartY;
-    if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 30) {
-      if (dx < 0) showCarouselIndex((currentIndex + 1) % allItems.length);
-      else showCarouselIndex((currentIndex - 1 + allItems.length) % allItems.length);
-    }
+  carousel.addEventListener('close', () => { document.documentElement.style.overflow = ''; });
+  /* Escape would close the dialog without the transition. */
+  carousel.addEventListener('cancel', (e) => { e.preventDefault(); closeViewer(); });
+  stage.addEventListener('click', (e) => { if (e.target === stage) closeViewer(); });
+  document.querySelector('.${CLS.carouselClose}').addEventListener('click', closeViewer);
+  document.querySelector('.${CLS.carouselPrev}').addEventListener('click', () => step(-1));
+  document.querySelector('.${CLS.carouselNext}').addEventListener('click', () => step(1));
+  document.addEventListener('keydown', (e) => {
+    if (!carousel.open) return;
+    if (e.key === 'ArrowRight') step(1);
+    if (e.key === 'ArrowLeft') step(-1);
   });
 
-  contactBtn.addEventListener('click', function(){
-    emailToast.classList.toggle('visible');
-    if (emailToast.classList.contains('visible')) {
-      if (toastTimer) clearTimeout(toastTimer);
-      toastTimer = setTimeout(function(){ emailToast.classList.remove('visible'); }, 6000);
-    }
+  /* The photo follows the finger, then moves on or springs back. A second finger means pinch zoom. */
+  let touch = null;
+  const zoom = window.visualViewport;
+  const isZoomed = () => !!zoom && zoom.scale > 1.01;
+  /* A zoomed photo pans in every direction instead of swiping. */
+  if (zoom) zoom.addEventListener('resize', () => { carousel.style.touchAction = isZoomed() ? 'auto' : ''; });
+  const travel = (e) => {
+    const t = e.changedTouches[0];
+    return { x: t.clientX - touch.x, y: t.clientY - touch.y };
+  };
+  const endTouch = () => { touch = null; stage.style.transform = ''; };
+  carousel.addEventListener('touchstart', (e) => {
+    if (e.touches.length > 1 || isZoomed()) return endTouch();
+    touch = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+  }, { passive: true });
+  carousel.addEventListener('touchmove', (e) => {
+    if (!touch) return;
+    const { x, y } = travel(e);
+    if (Math.abs(x) > Math.abs(y)) stage.style.transform = 'translateX(' + x + 'px)';
+  }, { passive: true });
+  carousel.addEventListener('touchend', (e) => {
+    if (!touch) return;
+    const { x, y } = travel(e);
+    endTouch();
+    if (Math.abs(x) > Math.abs(y) && Math.abs(x) > 40) step(x < 0 ? 1 : -1);
   });
-  copyEmailBtn.addEventListener('click', function(){
-    navigator.clipboard.writeText(CONTACT_EMAIL).then(function(){
+  carousel.addEventListener('touchcancel', endTouch);
+
+  /* ---- Contact sheet and loupe ---- */
+
+  function hideLoupe() { loupe.classList.remove('on'); }
+
+  sheetToggle.addEventListener('click', () => {
+    const on = !document.body.classList.contains('sheet');
+    /* The page height changes a lot, so hold on to what is on screen: the footer, or a photo. The hero does not move. */
+    const footerTop = end.getBoundingClientRect().top;
+    const inHero = grid.getBoundingClientRect().top > innerHeight / 2;
+    const anchor = footerTop > innerHeight / 2 && order.map((item) => frames.get(item.id).frame).find((frame) => frame.getBoundingClientRect().bottom > innerHeight / 3);
+    const visible = [...frames].filter(([, { shot }]) => {
+      const box = shot.getBoundingClientRect();
+      return box.bottom > 0 && box.top < innerHeight;
+    });
+    /* Each named frame costs a snapshot, so only those on screen fly. */
+    const prepare = () => visible.forEach(([id, { shot }]) => nameForMorph(shot, 'f-' + id));
+    morph(prepare, () => {
+      document.body.classList.toggle('sheet', on);
+      sheetToggle.setAttribute('aria-pressed', String(on));
+      hideLoupe();
+      if (anchor && !inHero) anchor.scrollIntoView({ block: 'center', behavior: 'instant' });
+      else if (!inHero) scrollBy({ top: end.getBoundingClientRect().top - footerTop, behavior: 'instant' });
+      /* Measures, so it has to follow the class change. */
+      if (!on) loadFrames(order);
+    });
+  });
+
+  let pointer = null;
+  let loupeId = null;
+  function drawLoupe() {
+    const { x, y, target } = pointer;
+    pointer = null;
+    const frame = target.closest && target.closest('.frame');
+    if (!frame || !document.body.classList.contains('sheet')) return hideLoupe();
+    const { shot, img } = frames.get(frame.dataset.id);
+    const box = shot.getBoundingClientRect();
+    const width = box.width * LOUPE_ZOOM;
+    if (loupeId !== frame.dataset.id) {
+      loupeId = frame.dataset.id;
+      loupeImg.style.background = 'url("' + img.currentSrc + '") 0 0/100% 100%';
+      setSources(loupeImg, loupeId, width);
+      loupeImg.style.width = width + 'px';
+      loupeImg.style.height = box.height * LOUPE_ZOOM + 'px';
+    }
+    loupeImg.style.transform =
+      'translate(' + (LOUPE_RADIUS - (x - box.left) * LOUPE_ZOOM) + 'px,' + (LOUPE_RADIUS - (y - box.top) * LOUPE_ZOOM) + 'px)';
+    loupe.style.transform = 'translate(' + x + 'px,' + y + 'px)';
+    loupe.classList.add('on');
+  }
+  document.addEventListener('pointermove', (e) => {
+    if (e.pointerType !== 'mouse' || !document.body.classList.contains('sheet')) return;
+    if (!pointer) requestAnimationFrame(drawLoupe);
+    pointer = { x: e.clientX, y: e.clientY, target: e.target };
+  }, { passive: true });
+  document.addEventListener('scroll', hideLoupe, { passive: true });
+
+  /* ---- The camera ---- */
+
+  /* Print centres in percent of the table, clear of the camera: beside and above it on wide screens, only above it on tall ones. */
+  const WIDE_SLOTS = [[13, 22], [87, 24], [12, 70], [88, 70], [34, 18], [66, 17], [14, 48], [86, 52], [50, 20], [24, 34], [76, 36]];
+  const TALL_SLOTS = [[27, 18], [73, 22], [30, 52], [72, 58], [50, 34], [22, 80], [78, 84], [50, 72]];
+  let shots = ROLL_LENGTH;
+  let prints = 0;
+  let pile = [];
+  let nextPrint = null;
+  let shooting = false;
+
+  /* Built one ahead, so its photo is loaded by the time the shutter fires. */
+  function buildPrint() {
+    if (!pile.length) pile = shuffle(order.slice());
+    const item = pile.pop();
+    const print = el('button', 'print');
+    print.type = 'button';
+    print.style.setProperty('--ar', item.ratio.toFixed(4));
+    print.style.setProperty('--k', item.ratio < 1 ? 0.72 : 1);
+    const shot = el('span', 'shot');
+    const img = el('img');
+    img.alt = item.alt || 'Film photograph';
+    img.decoding = 'async';
+    shot.append(img);
+    print.append(shot, el('b', '', [item.place, item.year].filter(Boolean).join(', ') || item.roll.name));
+    print.addEventListener('click', () => launch(item, { node: shot, focus: print }));
+    setSources(img, item.id, item.ratio < 1 ? 170 : 236);
+    return print;
+  }
+
+  function dropPrint(fresh) {
+    const print = nextPrint || buildPrint();
+    const box = table.getBoundingClientRect();
+    const from = shutter.getBoundingClientRect();
+    const slots = innerWidth > innerHeight * 0.8 ? WIDE_SLOTS : TALL_SLOTS;
+    const [x, y] = slots[prints++ % slots.length].map((n) => n + Math.random() * 6 - 3);
+    const set = (name, value) => print.style.setProperty(name, value);
+    set('--x', x);
+    set('--y', y);
+    set('--r', (Math.random() * 18 - 9).toFixed(1));
+    set('--dx', from.left + from.width / 2 - box.left - (box.width * x) / 100 + 'px');
+    set('--dy', from.top + from.height / 2 - box.top - (box.height * y) / 100 + 'px');
+    if (fresh) print.classList.add('fresh');
+    table.append(print);
+    if (table.children.length > MAX_PRINTS) table.firstElementChild.remove();
+    nextPrint = buildPrint();
+    return print;
+  }
+
+  function setShots(n) {
+    shots = n;
+    shotsLeft.textContent = String(n).padStart(2, '0');
+  }
+
+  /* An empty camera winds its film back and starts a new roll. */
+  function rewind() {
+    if (calm.matches) return setShots(ROLL_LENGTH);
+    end.classList.add('winding');
+    const timer = setInterval(() => {
+      setShots(shots + 1);
+      if (shots < ROLL_LENGTH) return;
+      clearInterval(timer);
+      end.classList.remove('winding');
+    }, 45);
+  }
+
+  shutter.addEventListener('click', () => {
+    if (shooting || end.classList.contains('winding')) return;
+    shooting = true;
+    setShots(shots - 1);
+    end.classList.add('flash');
+    shutter.classList.add('snap');
+    setTimeout(() => {
+      const print = dropPrint(true);
+      byId('${ID.printed}').textContent = 'Printed ' + print.textContent;
+    }, 160);
+    setTimeout(() => {
+      shooting = false;
+      end.classList.remove('flash');
+      shutter.classList.remove('snap');
+      if (!shots) rewind();
+    }, SHOT_MS);
+  });
+
+  const nearEnd = new IntersectionObserver((entries) => {
+    if (!entries.some((entry) => entry.isIntersecting) || !order.length) return;
+    nearEnd.disconnect();
+    /* A few prints are already on the table, so it is clear what the camera does. */
+    for (let i = 0; i < 4; i++) dropPrint(false);
+  }, { rootMargin: '800px 0px' });
+
+  /* ---- Focus ring ---- */
+
+  /* Opening and closing the viewer moves focus in code, and browsers then draw the ring even after a tap. */
+  const root = document.documentElement;
+  document.addEventListener('pointerdown', () => root.classList.add('by-pointer'), true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Tab') root.classList.remove('by-pointer'); }, true);
+
+  /* ---- Theme and contact ---- */
+
+  initThemeToggle((apply) => {
+    const box = byId('themeToggle').getBoundingClientRect();
+    root.style.setProperty('--x', box.left + box.width / 2 + 'px');
+    root.style.setProperty('--y', box.top + box.height / 2 + 'px');
+    morph(() => root.classList.add('dark-switch'), apply);
+  });
+
+  byId('themeToggle').disabled = byId('${ID.copyEmail}').disabled = false;
+  /* Browsers without popovers go straight to the mail app. */
+  if (!('popover' in document.documentElement)) {
+    byId('${ID.mailToggle}').addEventListener('click', () => { location.href = 'mailto:' + CONTACT_EMAIL; });
+  }
+  byId('${ID.copyEmail}').addEventListener('click', () => {
+    navigator.clipboard.writeText(CONTACT_EMAIL).then(() => {
       copyLabel.textContent = 'Copied';
-      setTimeout(function(){ copyLabel.textContent = 'Copy'; }, 1500);
-    }).catch(function(){ prompt('Copy email:', CONTACT_EMAIL); });
-  });
-  document.addEventListener('click', function(e){
-    if (!emailToast.contains(e.target) && e.target !== contactBtn) {
-      emailToast.classList.remove('visible');
-    }
+      setTimeout(() => { copyLabel.textContent = 'Copy address'; }, 1500);
+    }).catch(() => { prompt('Copy email:', CONTACT_EMAIL); });
   });
 
-  fetchInitial();`);
+  start();`);
 }
