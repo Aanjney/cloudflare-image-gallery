@@ -93,7 +93,14 @@ export const STOCKS: Stock[] = [
     iso: '250D',
   },
   // The index holds three spellings of this one.
-  { match: 'SHADOW', tone: 'shadow', name: 'Agent Shadow', maker: 'Kosmo Foto', iso: '400' },
+  {
+    match: 'SHADOW',
+    tone: 'shadow',
+    name: 'Agent Shadow',
+    maker: 'Kosmo Foto',
+    iso: '400',
+    photo: ROLL_PHOTOS.agentShadow,
+  },
 ];
 
 /** Stocks not listed above take these in turn. */

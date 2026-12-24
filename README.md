@@ -162,7 +162,7 @@ Admin requests other than `GET` and `HEAD` must also send an `Origin` header equ
 | GET    | `/sitemap.xml`               | Public | Sitemap of the gallery page and up to 500 resized images    |
 | GET    | `/robots.txt`                | Public | Robots file pointing at the sitemap                         |
 | GET    | `/fonts/:name`               | Public | The two gallery fonts                                       |
-| GET    | `/objects/:name`             | Public | Photos of the film rolls                                    |
+| GET    | `/objects/:name`             | Public | Photos of the film rolls and the camera                     |
 | GET    | `/favicon.svg`               | Public | Favicon                                                     |
 | GET    | `/favicon.ico`               | Public | Redirects to `/favicon.svg`                                 |
 | GET    | `/<admin>/`                  | Admin  | Dashboard UI                                                |

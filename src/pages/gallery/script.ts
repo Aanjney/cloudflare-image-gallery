@@ -195,7 +195,7 @@ ${emitThemeToggle(THEME_COLORS)}
   const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
 
   function rollPhoto(roll) {
-    const img = el('img', 'can');
+    const img = el('img', roll.photo.width > 300 ? 'can wide' : 'can');
     img.width = roll.photo.width;
     img.height = 300;
     img.src = roll.photo.src;
@@ -676,8 +676,8 @@ ${emitThemeToggle(THEME_COLORS)}
 
   /* ---- The camera ---- */
 
-  /* Print centres in percent of the table, clear of the camera: beside it on wide screens, above it on tall ones. */
-  const WIDE_SLOTS = [[14, 22], [86, 26], [22, 70], [79, 73], [32, 18], [68, 17], [13, 48], [87, 52], [33, 82], [66, 84]];
+  /* Print centres in percent of the table, clear of the camera: beside and above it on wide screens, only above it on tall ones. */
+  const WIDE_SLOTS = [[13, 22], [87, 24], [12, 70], [88, 70], [34, 18], [66, 17], [14, 48], [86, 52], [50, 20], [24, 34], [76, 36]];
   const TALL_SLOTS = [[27, 18], [73, 22], [30, 52], [72, 58], [50, 34], [22, 80], [78, 84], [50, 72]];
   let shots = ROLL_LENGTH;
   let prints = 0;
@@ -708,7 +708,7 @@ ${emitThemeToggle(THEME_COLORS)}
     const print = nextPrint || buildPrint();
     const box = table.getBoundingClientRect();
     const from = shutter.getBoundingClientRect();
-    const slots = box.width > box.height * 1.1 ? WIDE_SLOTS : TALL_SLOTS;
+    const slots = innerWidth > innerHeight * 0.8 ? WIDE_SLOTS : TALL_SLOTS;
     const [x, y] = slots[prints++ % slots.length].map((n) => n + Math.random() * 6 - 3);
     const set = (name, value) => print.style.setProperty(name, value);
     set('--x', x);
@@ -745,7 +745,7 @@ ${emitThemeToggle(THEME_COLORS)}
     if (shooting || end.classList.contains('winding')) return;
     shooting = true;
     setShots(shots - 1);
-    end.classList.add('used', 'flash');
+    end.classList.add('flash');
     shutter.classList.add('snap');
     setTimeout(() => {
       const print = dropPrint(true);

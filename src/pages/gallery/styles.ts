@@ -56,7 +56,7 @@ h1 .tall{display:none}
 .roll-head{padding:clamp(2.5rem,7vw,6rem) var(--pad) clamp(1.2rem,2.5vw,2.2rem)}
 .roll-head h2{font-size:clamp(2.6rem,calc(142vw/var(--len)),17rem);line-height:.95;overflow-wrap:anywhere}
 .roll-info{display:flex;align-items:center;gap:1.1rem;margin-top:clamp(.8rem,2vw,1.6rem);font-size:clamp(1rem,1.5vw,1.35rem)}
-.roll-info .can{width:auto;height:clamp(104px,10vw,150px);flex:none;filter:drop-shadow(0 6px 8px #0006)}
+.roll-info .can{width:auto;max-width:min(170px,32vw);object-fit:contain;height:clamp(104px,10vw,150px);flex:none;filter:drop-shadow(0 6px 8px #0006)}
 .roll-open{display:grid;place-items:center;flex:none;width:76px;height:56px;border:2px solid currentColor;border-radius:4px;margin-left:auto}
 .roll-open .icon{width:46px;height:28px}
 .solid{fill:currentColor}
@@ -79,6 +79,8 @@ h1 .tall{display:none}
 .dock-rolls a{flex:none;display:grid;place-items:center;width:38px;height:48px;background:none}
 /* The Kodak rolls are all yellow, so each one stands on its chapter's colour. */
 .dock-rolls .can{box-sizing:border-box;width:30px;height:42px;padding:3px;object-fit:contain;background:var(--can);border-radius:3px;transition:translate .3s var(--out);opacity:.75}
+/* A box is too wide for the tile, so it shows the figure on its left. */
+.dock-rolls .wide{padding:0;object-fit:cover;object-position:14% 0}
 .dock-rolls a[aria-current] .can{opacity:1;box-shadow:0 0 0 1px var(--film),0 0 0 3px #fff}
 .dock button{display:flex;align-items:center;justify-content:center;gap:.5rem;min-width:44px;height:48px;padding:0 .6rem;white-space:nowrap;border-radius:3px}
 .dock button[aria-pressed=true]{background:var(--edge);color:#000}
@@ -140,31 +142,33 @@ h1 .tall{display:none}
 }
 
 /* The last thing on the page is a camera that prints your photos onto the table around it. */
-.end{position:relative;display:grid;grid-template-rows:1fr auto 1fr auto auto;justify-items:center;min-height:max(100svh,640px);padding:60px var(--pad) 130px;overflow:clip}
+.end{position:relative;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:1fr auto auto;justify-items:center;min-height:max(100svh,640px);padding-top:60px;overflow:clip}
 .end::before{content:'';position:absolute;inset:0 0 auto;height:26px;background:${HOLE_ROW} 0 4px/22px 18px repeat-x,var(--film)}
-.camera{grid-row:2;position:relative;z-index:2;width:clamp(250px,27vw,390px);filter:drop-shadow(0 16px 14px #0004)}
-.camera svg{width:100%;height:auto;overflow:visible}
-.cam-count{font:700 25px ui-monospace,Menlo,Consolas,monospace;text-anchor:middle;fill:#20261a}
-.cam-name{font:18px var(--display);text-anchor:middle;fill:#d8d8d2}
-.cam-iris{transform-origin:215px 172px}
-.cam-button{transition:translate .08s}
-.camera:active .cam-button,.snap .cam-button{translate:0 9px}
-.hint{grid-row:3;z-index:2;align-self:start;margin-top:1rem;transition:opacity .4s}
-.end.used .hint{opacity:0}
-.credits{max-width:64ch;grid-row:5;z-index:2;margin-top:.5rem;font-size:.8rem;text-align:center;text-wrap:balance;opacity:.8}
-.end-legal{grid-row:4;z-index:2;display:flex;gap:1.5rem}
+/* The strip covers the bottom of the photo, where the arms are cut off. */
+.camera{grid-row:2;position:relative;z-index:2;--cam:clamp(300px,min(46vw,68svh),680px);width:var(--cam);margin-bottom:calc(var(--cam)*-.08)}
+.camera img{display:block;width:100%;height:auto}
+.camera:active{translate:0 3px}
+/* The lens opens when you reach for the camera. */
+.cam-lens{position:absolute;left:47.1%;top:46.2%;width:8%;height:13.4%;border-radius:24%/28%;background:radial-gradient(circle at 38% 32%,#8a93c8,#2a2450 22%,#07060c 60%);opacity:0;transition:opacity .15s}
+.camera:focus-visible .cam-lens,.snap .cam-lens{opacity:1}
+.cam-flash{position:absolute;left:58.9%;top:26.6%;width:10.3%;height:6.8%;border-radius:3px;background:#fff;opacity:0}
+.end-strip{grid-row:3;position:relative;z-index:3;justify-self:stretch;display:grid;justify-items:center;padding:42px var(--pad) calc(122px + env(safe-area-inset-bottom));background:${HOLE_ROW} 0 4px/22px 18px repeat-x,var(--film);color:#fff}
+.hint{color:var(--edge);font-variant-numeric:tabular-nums}
+.end-legal{display:flex;gap:1.5rem;margin-top:.9rem}
+.credits{max-width:64ch;margin-top:.4rem;font-size:.8rem;text-align:center;text-wrap:balance;opacity:.75}
 .unseen{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-.table{position:absolute;inset:44px 0 130px}
+.table{position:absolute;inset:44px 0 250px}
 .print{--p:clamp(132px,16vw,236px);position:absolute;left:calc(var(--x)*1%);top:calc(var(--y)*1%);width:calc(var(--p)*var(--k));translate:-50% -50%;rotate:calc(var(--r)*1deg);padding:8px 8px 0;background:#fdfcf7;color:#222;font-size:.85rem;text-align:left;box-shadow:0 1px 2px #0005,0 8px 18px #0003}
 .print .shot img{opacity:1}
 .print b{display:block;padding:.35rem 0 .4rem;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .print:hover,.print:focus-visible{z-index:1}
-@media(max-aspect-ratio:4/5){.end{grid-template-rows:1.5fr auto .2fr auto auto}.table{bottom:240px}.camera{width:clamp(250px,40vw,390px)}.print{--p:clamp(132px,27vw,236px)}}
+@media(max-aspect-ratio:4/5){.table{bottom:calc(250px + min(46vw,360px))}.camera{--cam:clamp(400px,80vw,680px)}.print{--p:clamp(132px,27vw,236px)}}
 
 @media(hover:hover){
   .mail a:hover,.mail button:hover{background:#2c2c2c}
   .roll-open:hover{background:var(--ink);color:var(--paper)}
   .cartridge:hover .film-toggle{opacity:1}
+  .camera:hover .cam-lens{opacity:1}
   .dock button:hover:not([aria-pressed=true]){background:#2c2c2c}
 }
 
@@ -181,14 +185,14 @@ h1 .tall{display:none}
   @keyframes develop{from{opacity:1}to{opacity:0}}
   .stage::after{transition:scale .5s}
   .carousel[aria-busy=true] .stage::after{transition:scale 4s var(--out)}
-  .snap .cam-iris{animation:iris-shut .38s ease-in-out}
-  @keyframes iris-shut{0%,100%{transform:none}35%,60%{transform:rotate(50deg) scale(0)}}
+  .snap .cam-lens{animation:blink .38s}
+  @keyframes blink{35%,60%{opacity:0}}
   .snap .cam-flash{animation:fire .4s}
-  @keyframes fire{25%{fill:#fff;filter:drop-shadow(0 0 26px #fff)}}
+  @keyframes fire{25%{opacity:1;box-shadow:0 0 40px 18px #fff}}
   .end::after{content:'';position:absolute;inset:0;z-index:3;background:#fff;opacity:0;pointer-events:none}
   .end.flash::after{animation:flash .42s ease-out}
   @keyframes flash{12%{opacity:.8}}
-  .winding .camera svg{animation:wind .09s linear infinite}
+  .winding .camera{animation:wind .09s linear infinite}
   @keyframes wind{50%{translate:0 1px}}
   .print{transition:rotate .3s var(--out),scale .3s var(--out)}
   .print:hover{rotate:0deg;scale:1.05}

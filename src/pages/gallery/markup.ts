@@ -51,22 +51,8 @@ export const ICON = {
   ),
 };
 
-/** A 90s point-and-shoot, seen from the front. The iris, flash, counter and button move when it fires. */
-const CAMERA = `<svg viewBox="0 0 420 262" aria-hidden="true">
-<rect class="cam-button" x="66" y="8" width="60" height="34" rx="9" fill="#e8321f"/>
-<rect x="8" y="28" width="404" height="226" rx="40" fill="#1c1c1f"/><path d="M8 100V68a40 40 0 0 1 40-40h324a40 40 0 0 1 40 40v32z" fill="#303035"/>
-<path d="M8 100h404" stroke="#0c0c0d" stroke-width="3"/>
-<path d="M34 128v92M46 128v92M58 128v92M70 128v92" stroke="#2d2d31" stroke-width="5" stroke-linecap="round"/>
-<rect x="92" y="50" width="54" height="34" rx="5" fill="#b9c4a4" stroke="#0c0c0d" stroke-width="4"/><text id="${ID.shotsLeft}" x="119" y="76" class="cam-count">36</text>
-<rect x="182" y="46" width="66" height="40" rx="7" fill="#08080a"/><path d="M190 78l22-24h16l-22 24z" fill="#4d6f9c" opacity=".55"/>
-<rect x="292" y="44" width="92" height="44" rx="8" fill="#0c0c0d"/><rect class="cam-flash" x="297" y="49" width="82" height="34" rx="4" fill="#cfd6d8"/>
-<path d="M307 49v34M317 49v34M327 49v34M337 49v34M347 49v34M357 49v34M367 49v34" stroke="#8d979b" stroke-width="2"/>
-<circle cx="215" cy="172" r="76" fill="#0c0c0d"/><circle cx="215" cy="172" r="68" fill="#3a3a40"/><circle cx="215" cy="172" r="59" fill="#141416"/>
-<circle cx="215" cy="172" r="42" fill="#050506"/>
-<path d="M215 130l36 21v42l-36 21-36-21v-42z" fill="none" stroke="#242428" stroke-width="2"/><path d="M215 172l0-42M215 172l36-21M215 172l36 21M215 172l0 42M215 172l-36 21M215 172l-36-21" stroke="#2c2c31" stroke-width="2"/>
-<g class="cam-iris"><path d="M215 132l34.6 20v40l-34.6 20-34.6-20v-40z" fill="url(#glass)"/><ellipse cx="202" cy="154" rx="13" ry="8" fill="#fff" opacity=".5" transform="rotate(-35 202 154)"/></g>
-<circle cx="352" cy="126" r="8" fill="#5b1a14"/><text x="343" y="226" class="cam-name">Schwartz</text>
-<defs><radialGradient id="glass" cx=".4" cy=".35"><stop offset="0" stop-color="#7d8fd6"/><stop offset=".45" stop-color="#3b2a6b"/><stop offset="1" stop-color="#0b0a18"/></radialGradient></defs></svg>`;
+/** A Canon Prima Super 130, the camera behind the photos. The lens and flash light up over the photo. */
+const CAMERA = `<img src="${photoUrl('camera-in-hands-v1.webp')}" width="1240" height="649" loading="lazy" alt="" /><span class="cam-lens"></span><span class="cam-flash"></span>`;
 
 const credit = (file: string, title: string) =>
   `<a href="https://commons.wikimedia.org/wiki/File:${file}">${title}</a>`;
@@ -118,9 +104,11 @@ export function buildGalleryBody(): string {
 <footer class="end" data-tone="${HOUSE_TONE}">
   <div class="table" id="${ID.table}"></div>
   <button type="button" class="camera" id="${ID.shutter}" disabled aria-label="Take a picture">${CAMERA}</button>
-  <p class="hint" aria-hidden="true">Press the shutter</p>
+  <div class="end-strip">
+  <p class="hint" aria-hidden="true">Press the shutter. <span id="${ID.shotsLeft}">36</span> left</p>
   <p class="unseen" id="${ID.printed}" aria-live="polite"></p>
   <p class="end-legal"><span>A project by Aanjney</span> <span>&copy; ${new Date().getFullYear()}</span></p>
   <p class="credits">Film roll photos, cut out: ${credit('Kodak_ColorPlus_200_135_film_cartridge_and_box.jpg', 'ColorPlus')} and ${credit('Kodak_Ultramax_400_135_film_cartridge_and_box_(02).jpg', 'Ultramax')} by El Grafo, ${credit('Kodak_Gold_200.jpg', 'Gold')} by DYVER, <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>. ${credit('Leica_Contax_cartridges.jpg', 'Unlabelled roll')} by Runner1616, <a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>.</p>
+  </div>
 </footer>`;
 }
