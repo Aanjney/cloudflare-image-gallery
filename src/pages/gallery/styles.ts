@@ -18,7 +18,8 @@ ${TONE_CSS}
   color-scheme:light;
 }
 [data-theme=dark]{color-scheme:dark}
-html{-webkit-text-size-adjust:100%;background:var(--film)}
+/* The padding keeps whatever gets focus clear of the dock. */
+html{-webkit-text-size-adjust:100%;background:var(--film);scroll-padding-bottom:calc(124px + env(safe-area-inset-bottom))}
 body{font:600 1rem/1.35 'Anek Latin','Text Fallback',system-ui,sans-serif;-webkit-font-smoothing:antialiased}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;touch-action:manipulation}
 a{color:inherit;text-underline-offset:.2em}
@@ -27,8 +28,8 @@ img,svg{display:block}
 ::selection{background:var(--edge);color:#000}
 :focus-visible{outline:3px solid currentColor;outline-offset:3px}
 /* These sit on the paper colour they are lettered in, or on black film. */
-.shutter,.plate-nav button,.carousel-close,.end-mail button{outline-color:var(--ink)}
-.dock a,.dock button{outline-color:var(--edge)}
+.plate-nav button,.carousel-close{outline-color:var(--ink)}
+.dock a,.dock button,.mail a,.mail button{outline-color:var(--edge)}
 main:focus{outline:0}
 .defs{position:absolute}
 .icon{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
@@ -36,32 +37,29 @@ main:focus{outline:0}
 .skip-link:focus{top:1rem}
 
 .hero{position:relative;min-height:100vh;min-height:100svh;display:flex;flex-direction:column;overflow:hidden;padding-top:env(safe-area-inset-top)}
-.top{display:flex;justify-content:space-between;gap:1rem;padding:1rem var(--pad)}
-.top-links{display:flex;gap:1.5rem}
-.top a{padding:.7rem 0;margin:-.7rem 0}
-h1,h2,.place b,.plate-place{font-family:var(--display);font-weight:400;letter-spacing:-.015em}
-h1{font-size:min(11.7vw,34svh);line-height:.86;white-space:nowrap;padding:0 var(--pad);margin:auto 0 0}
+h1,h2,.plate-place{font-family:var(--display);font-weight:400;letter-spacing:-.015em}
+h1{font-size:min(11.7vw,34svh);line-height:.86;white-space:nowrap;padding:clamp(1.5rem,4svh,3rem) var(--pad) 0;margin:auto 0}
 h1 .tall{display:none}
-.hero-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:1rem 2rem;padding:clamp(1rem,2.5vw,2rem) var(--pad)}
-.tally{font-size:clamp(1.05rem,1.7vw,1.5rem);line-height:1.25;min-height:2.5em;max-width:30ch;text-wrap:balance}
-.shutter{display:flex;align-items:center;gap:.8rem;padding:.55rem 1.4rem .55rem .55rem;border-radius:99px;background:var(--ink);color:var(--paper);font-size:1.1rem}
-.shutter i{width:40px;height:40px;border-radius:50%;background:#e8321f;border:4px solid var(--paper);transition:scale .15s}
-.shutter:active i{scale:.8}
-
-.reel{--frame:clamp(118px,min(16vw,25svh),230px);position:relative;margin:auto 0 clamp(88px,13svh,120px);height:calc(var(--frame) + 52px)}
-.strip{position:absolute;right:0;top:0;display:flex;gap:10px;padding:26px 10px 26px 0;background:${HOLE_ROW} 0 4px/22px 18px repeat-x,${HOLE_ROW} 0 calc(100% - 4px)/22px 18px repeat-x,var(--film);width:max-content;min-width:100%;min-height:100%}
-.strip img{height:var(--frame);width:calc(var(--frame)*1.5);object-fit:cover;background:#222}
-.developer{position:absolute;left:0;top:26px;bottom:26px;width:clamp(150px,34vw,560px);backdrop-filter:invert(1) sepia(.55) saturate(1.7);-webkit-backdrop-filter:invert(1) sepia(.55) saturate(1.7);border-right:3px solid var(--edge)}
+.reel{--frame:clamp(150px,min(21vw,33svh),330px);position:relative;margin:clamp(1.5rem,4svh,3rem) 0 clamp(96px,13svh,124px);height:calc(var(--frame) + 52px)}
+/* Two frames wait off the left edge, so a new photo has time to load before it is pulled into view. */
+.strip{position:absolute;left:calc(var(--step,460px)*-2);top:0;display:flex;gap:calc(var(--step,460px) - var(--frame)*1.5);padding:26px 0;background:${HOLE_ROW} 0 4px/22px 18px repeat-x,${HOLE_ROW} 0 calc(100% - 4px)/22px 18px repeat-x,var(--film);width:max-content;min-width:calc(100% + var(--step,460px)*2);height:100%;will-change:transform;cursor:pointer}
+.strip img{flex:none;height:var(--frame);width:calc(var(--frame)*1.5);object-fit:cover;background:#222}
+.developer{position:absolute;left:0;top:26px;bottom:26px;width:clamp(150px,34vw,560px);backdrop-filter:invert(1) sepia(.55) saturate(1.7);-webkit-backdrop-filter:invert(1) sepia(.55) saturate(1.7);border-right:3px solid var(--edge);pointer-events:none}
 .can{width:100px;aspect-ratio:2/3;overflow:visible}
 .can text{font:26px var(--display);text-anchor:middle;fill:var(--can)}
-.reel .can{position:absolute;left:calc(var(--pad)*-.4);top:50%;height:calc(100% + 56px);width:auto;translate:0 -50%;rotate:0deg}
+.cartridge{position:absolute;left:clamp(-64px,-4vw,-28px);top:50%;height:calc(100% + 36px);translate:0 -50%}
+.cartridge .can{height:100%;width:auto}
+.can-pause,.can-play{fill:var(--can);opacity:0}
+.cartridge.paused text,.cartridge:focus-visible text{opacity:0}
+.cartridge.paused .can-play,.cartridge:not(.paused):focus-visible .can-pause{opacity:1}
 
 .roll{position:relative;overflow:clip;padding-bottom:clamp(3rem,8vw,7rem)}
 .roll::before{content:'';display:block;height:26px;background:${HOLE_ROW} 0 4px/22px 18px repeat-x,var(--film)}
 .roll-head{padding:clamp(2.5rem,7vw,6rem) var(--pad) clamp(1.2rem,2.5vw,2.2rem)}
-.roll-head h2{font-size:clamp(2.6rem,calc(150vw/var(--len)),17rem);line-height:.95;overflow-wrap:anywhere}
+.roll-head h2{font-size:clamp(2.6rem,calc(142vw/var(--len)),17rem);line-height:.95;overflow-wrap:anywhere}
 .roll-info{display:flex;align-items:center;gap:1.1rem;margin-top:clamp(.8rem,2vw,1.6rem);font-size:clamp(1rem,1.5vw,1.35rem)}
 .roll-info .can{width:52px;flex:none}
+.roll-open{display:inline-flex;align-items:center;gap:.5rem;flex:none;height:44px;padding:0 1rem 0 .8rem;border:2px solid currentColor;border-radius:4px;font-size:1rem;white-space:nowrap;margin-left:auto}
 .roll-info p{max-width:52ch;text-wrap:pretty}
 
 /* Justified rows without layout script: each frame grows in step with its aspect ratio.
@@ -74,10 +72,6 @@ h1 .tall{display:none}
 .frame.loaded img{opacity:1}
 .cap{display:flex;justify-content:space-between;gap:.75rem;padding-top:.45rem;font-size:.95rem;line-height:1.25}
 .cap span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.place{--ar:.86;flex:calc(var(--ar)*100) 1 min(100%,calc(var(--ar)*var(--row)));min-width:0;container-type:inline-size;display:flex}
-.place div{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:space-between;background:var(--ink);color:var(--paper);padding:max(12px,6cqi);margin-bottom:1.65rem}
-.place b{font-size:min(28cqi,calc(138cqi/var(--len)));line-height:.95;margin:0 0 .08em -.02em}
-@media(max-width:640px){.place{flex-basis:100%}.place div{margin:0;gap:1rem}}
 .message{padding:22vh var(--pad);background:var(--film);color:#fff;font-size:1.25rem;text-align:center}
 
 .dock{position:fixed;z-index:5;left:50%;bottom:calc(14px + env(safe-area-inset-bottom));translate:-50% 0;display:flex;align-items:center;gap:4px;max-width:calc(100vw - 20px);padding:22px 10px;color:#fff;border-radius:5px;background:${HOLE_ROW} 0 2px/22px 18px repeat-x,${HOLE_ROW} 0 calc(100% - 2px)/22px 18px repeat-x,var(--film);box-shadow:0 8px 30px #0007}
@@ -92,11 +86,17 @@ h1 .tall{display:none}
   h1{font-size:min(14.6vw,17svh)}
   h1 .tall{display:inline}
   h1 .wide{display:none}
-  .reel{--frame:clamp(118px,21svh,300px)}
+  .reel{--frame:clamp(130px,25svh,340px)}
   .developer{width:62vw}
-  .reel .can{height:calc(100% + 24px);left:-34px}
+  .cartridge{height:100%;left:-46px}
 }
 [data-theme=light] #themeToggle .icon{fill:#ffd23f}
+@media(max-width:640px){.roll-info{flex-wrap:wrap}.roll-info p{flex:1 1 calc(100% - 80px)}.roll-open{margin:0}.dock-rolls a{width:34px}}
+@media(max-width:400px){.dock-count{display:none}}
+.dock-rolls{min-width:0}
+.mail{display:none;position:fixed;inset:auto auto calc(118px + env(safe-area-inset-bottom)) 50%;translate:-50% 0;border:0;padding:6px;gap:2px;background:var(--film);color:#fff;border-radius:5px;box-shadow:0 8px 30px #0007}
+.mail:popover-open{display:flex}
+.mail a,.mail button{display:flex;align-items:center;gap:.6rem;height:48px;padding:0 1rem;white-space:nowrap;text-decoration:none;border-radius:3px}
 @media(max-width:640px){#sheetToggle span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}
 
 /* Contact sheet: the same frames, small and negative. */
@@ -104,13 +104,14 @@ h1 .tall{display:none}
 .sheet .roll-head{padding:1rem var(--pad) .6rem;display:flex;align-items:baseline;gap:1rem}
 .sheet .roll-head h2{font-size:1.7rem;flex:none;max-width:50%}
 .sheet .roll-info{margin:0;font-size:1rem}
-.sheet .roll-info .can,.sheet .place,.sheet .cap span+span{display:none}
+.sheet .roll-info .can,.sheet .roll-open,.sheet .cap span+span{display:none}
 .sheet .wall{--row:clamp(74px,9.5vw,132px);gap:8px 4px}
 .sheet .cap{font-size:.8rem;padding-top:.2rem}
 .loupe{position:fixed;z-index:4;left:0;top:0;width:240px;height:240px;margin:-120px 0 0 -120px;border-radius:50%;overflow:hidden;pointer-events:none;visibility:hidden;background:#111;box-shadow:0 0 0 7px #1b1b1b,0 0 0 9px #777,0 18px 50px #000b}
 .loupe.on{visibility:visible}
 .loupe img{position:absolute;left:0;top:0;max-width:none;transform-origin:0 0}
-.sheet .shot img{filter:invert(1) sepia(.55) saturate(1.7)}
+/* The prints by the camera stay positive. */
+.sheet .frame .shot img{filter:invert(1) sepia(.55) saturate(1.7)}
 @media(hover:hover) and (pointer:fine){.sheet .frame{cursor:none}}
 /* Touch screens have no loupe, so frames turn positive as they cross the middle of the screen. */
 @media(hover:none){.sheet .frame.lit .shot img{filter:none}}
@@ -138,32 +139,63 @@ h1 .tall{display:none}
   .plate-nav{grid-column:2;grid-row:2/4}
 }
 
-.end{padding:clamp(4rem,12vw,10rem) var(--pad) 150px;position:relative}
+/* The last thing on the page is a camera that prints your photos onto the table around it. */
+.end{position:relative;display:grid;grid-template-rows:1fr auto 1fr auto;justify-items:center;min-height:max(100svh,640px);padding:60px var(--pad) 130px;overflow:clip}
 .end::before{content:'';position:absolute;inset:0 0 auto;height:26px;background:${HOLE_ROW} 0 4px/22px 18px repeat-x,var(--film)}
-.end h2{font-size:min(13vw,15rem);line-height:.95}
-.end-mail{display:flex;flex-wrap:wrap;align-items:center;gap:1rem 1.5rem;margin:clamp(1.5rem,4vw,3rem) 0;font-size:clamp(1.15rem,2.4vw,2rem)}
-.end-mail button{padding:.65rem 1.2rem;font-size:1rem;background:var(--ink);color:var(--paper);border-radius:99px}
+.camera{grid-row:2;position:relative;z-index:2;width:clamp(250px,27vw,390px);filter:drop-shadow(0 16px 14px #0004)}
+.camera svg{width:100%;height:auto;overflow:visible}
+.cam-count{font:700 25px ui-monospace,Menlo,Consolas,monospace;text-anchor:middle;fill:#20261a}
+.cam-name{font:18px var(--display);text-anchor:middle;fill:#d8d8d2}
+.cam-iris{transform-origin:215px 172px}
+.cam-button{transition:translate .08s}
+.camera:active .cam-button,.snap .cam-button{translate:0 9px}
+.hint{grid-row:3;z-index:2;align-self:start;margin-top:1rem;transition:opacity .4s}
+.end.used .hint{opacity:0}
+.end-legal{grid-row:4;z-index:2;display:flex;gap:1.5rem}
+.unseen{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.table{position:absolute;inset:44px 0 130px}
+.print{--p:clamp(132px,16vw,236px);position:absolute;left:calc(var(--x)*1%);top:calc(var(--y)*1%);width:calc(var(--p)*var(--k));translate:-50% -50%;rotate:calc(var(--r)*1deg);padding:8px 8px 0;background:#fdfcf7;color:#222;font-size:.85rem;text-align:left;box-shadow:0 1px 2px #0005,0 8px 18px #0003}
+.print .shot img{opacity:1}
+.print b{display:block;padding:.35rem 0 .4rem;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.print:hover,.print:focus-visible{z-index:1}
+@media(max-aspect-ratio:4/5){.end{grid-template-rows:1.5fr auto .2fr auto}.table{bottom:240px}.camera{width:clamp(250px,40vw,390px)}.print{--p:clamp(132px,27vw,236px)}}
 
 @media(hover:hover){
-  .top a:hover{text-decoration-thickness:3px}
+  .mail a:hover,.mail button:hover{background:#2c2c2c}
+  .roll-open:hover{background:var(--ink);color:var(--paper)}
+  .cartridge:hover text{opacity:0}
+  .cartridge:not(.paused):hover .can-pause{opacity:1}
   .dock button:hover:not([aria-pressed=true]){background:#2c2c2c}
 }
 
 @media(prefers-reduced-motion:no-preference){
   html{scroll-behavior:smooth}
   .strip{animation:load 1.5s var(--out) backwards}
-  .reel .can{animation:seat .9s var(--out) backwards}
-  @keyframes load{from{translate:-55vw 0}}
+  .cartridge{animation:seat .9s var(--out) backwards}
+  @keyframes load{from{translate:-60vw 0}}
   @keyframes seat{from{translate:-120% -50%;rotate:-25deg}}
   .shot img{transition:opacity .25s}
   /* The orange film base clears off the photo. Opacity only: animating a filter here made fast scrolling stutter. */
   .shot::after{content:'';position:absolute;inset:0;background:#d9742b;opacity:0;pointer-events:none}
   .frame.loaded.seen .shot::after{animation:develop .8s ease-out}
-  @keyframes develop{from{opacity:1}}
+  @keyframes develop{from{opacity:1}to{opacity:0}}
   .stage::after{transition:scale .5s}
   .carousel[aria-busy=true] .stage::after{transition:scale 4s var(--out)}
-  .carousel.flash::after{content:'';position:absolute;inset:0;background:#fff;pointer-events:none;animation:flash .5s ease-out forwards}
-  @keyframes flash{to{opacity:0}}
+  .snap .cam-iris{animation:iris-shut .38s ease-in-out}
+  @keyframes iris-shut{0%,100%{transform:none}35%,60%{transform:rotate(50deg) scale(0)}}
+  .snap .cam-flash{animation:fire .4s}
+  @keyframes fire{25%{fill:#fff;filter:drop-shadow(0 0 26px #fff)}}
+  .end::after{content:'';position:absolute;inset:0;z-index:3;background:#fff;opacity:0;pointer-events:none}
+  .end.flash::after{animation:flash .42s ease-out}
+  @keyframes flash{12%{opacity:.8}}
+  .winding .camera svg{animation:wind .09s linear infinite}
+  @keyframes wind{50%{translate:0 1px}}
+  .print{transition:rotate .3s var(--out),scale .3s var(--out)}
+  .print:hover{rotate:0deg;scale:1.05}
+  .print.fresh{animation:drop .6s var(--out) backwards}
+  @keyframes drop{from{opacity:0;scale:.35;rotate:0deg;translate:calc(-50% + var(--dx)) calc(-50% + var(--dy))}}
+  .print .shot::after{background:#f4efe2}
+  .print.fresh .shot::after{animation:develop 1.8s .2s ease-in both}
   ::view-transition-group(*){animation-duration:.36s;animation-timing-function:var(--out)}
   .dark-switch::view-transition-old(root){animation:none}
   .dark-switch::view-transition-new(root){animation:iris .45s ease-in-out}
@@ -175,9 +207,6 @@ h1 .tall{display:none}
   }
   /* Scroll-driven, transform-only motion runs off the main thread. Other browsers show it at rest. */
   @supports(animation-timeline:view()){
-    .strip{animation:load 1.5s var(--out) backwards,pull linear both;animation-timeline:auto,scroll(root);animation-range:normal,0 100svh}
-    @keyframes pull{from{transform:none}to{transform:translateX(min(45vw,420px))}}
-    .strip{min-width:calc(100% + min(45vw,420px))}
     body:not(.sheet) .roll-head h2{animation:slide linear both;animation-timeline:view()}
     @keyframes slide{from{transform:translateX(14vw)}55%,to{transform:none}}
   }

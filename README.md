@@ -8,7 +8,9 @@ Just wanted to build something to document and showcase my film photography jour
 ## Features
 
 - One chapter per film stock, each with its own colours, grouped by place and shuffled within each place on every page load
-- A film strip that pulls out of its canister as you scroll and turns from negative to positive on the way
+- A film strip that runs every photo out of its canister, from negative to positive. Scrolling pulls it faster, and the canister pauses it
+- A button on each roll that flips through just that roll
+- A camera at the end of the page. Its shutter prints your photos onto the table, 36 to a roll
 - Contact sheet view: every frame small and negative, with a loupe for the mouse and a lit band for touch
 - Viewer that grows out of the photo you picked, with swipe, arrow keys and `Image.decode()`-based preloading
 - Light and darkroom themes with shared preference across pages

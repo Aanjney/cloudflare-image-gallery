@@ -430,6 +430,49 @@ async function checkSize(browser, size) {
     await page.waitFor(`!document.body.classList.contains('sheet')`, 'prints');
   });
 
+  await check(name('film strip'), async () => {
+    await page.goto('/');
+    // The entrance slide uses `translate`, so `transform` is the running film alone.
+    const position = `new DOMMatrix(getComputedStyle(document.getElementById('strip')).transform).e`;
+    await page.waitFor(`${position} > 0`, 'film to move');
+    await page.press('#cartridge');
+    await sleep(100);
+    const paused = await page.evaluate(position);
+    await sleep(200);
+    assert((await page.evaluate(position)) === paused, 'film moves while paused');
+  });
+
+  await check(name('roll button'), async () => {
+    await page.press('.roll-open');
+    await page.waitFor(`document.getElementById('carousel').open`, 'viewer to open');
+    const inRoll = await page.evaluate(
+      `document.querySelector('.roll').querySelectorAll('.frame').length`,
+    );
+    const total = Number((await page.evaluate(COUNTER)).split('/')[1]);
+    assert(total === inRoll, `viewer has ${total} photos, the roll has ${inRoll}`);
+    await page.press('.carousel-close');
+    await page.waitFor(`!document.getElementById('carousel').open`, 'viewer to close');
+  });
+
+  await check(name('mail'), async () => {
+    await page.press('#mailToggle');
+    await page.waitFor(`document.getElementById('mail').matches(':popover-open')`, 'mail card');
+    await page.shot('mail', false);
+    await page.press('#mailToggle');
+    await page.waitFor(
+      `!document.getElementById('mail').matches(':popover-open')`,
+      'mail card to close',
+    );
+  });
+
+  await check(name('camera'), async () => {
+    await page.press('#shutter');
+    await page.waitFor(`document.querySelectorAll('.print.fresh').length === 1`, 'a print');
+    assert(await page.evaluate(NO_OVERFLOW), 'page scrolls sideways');
+    await sleep(2200); // the print develops
+    await page.shot('camera', false);
+  });
+
   await check(name(`carousel (${touch ? 'tap and swipe' : 'mouse and keys'})`), async () => {
     await page.press('.frame');
     await page.waitFor(`document.getElementById('carousel').open`, 'viewer to open');

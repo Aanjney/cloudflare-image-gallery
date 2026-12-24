@@ -250,11 +250,17 @@ The viewer is Closed (`carousel.open` is false) or Open at a photo (`currentId`)
 
 | From   | Event                                  | To                       | Action                                                  |
 | ------ | -------------------------------------- | ------------------------ | ------------------------------------------------------- |
-| Closed | frame click or Enter, shutter button   | Open at that photo       | `showModal`, lock scroll                                |
+| Closed | photo click, or a roll's button        | Open at that photo       | `showModal`, lock scroll                                |
 | Open   | Right, Next or swipe left              | Open at the next photo   | wraps at the last loaded photo                          |
 | Open   | Left, Prev or swipe right              | Open at the photo before | wraps at the first                                      |
 | Open   | page appended                          | Open at the same photo   | `showDetails` shows the new position and total          |
 | Open   | Escape, close button or the empty area | Closed                   | unlock scroll, scroll to and focus the photo shown last |
+
+A roll's button limits the viewer to that roll (`opener.roll`). Closing then returns to the button, the strip or the print that opened it, and only a viewer opened from the grid scrolls to the photo shown last.
+
+The film strip runs while it is on screen, not paused, and the viewer is closed. Any change to those calls `runFilm`. Each animation moves the film one frame, then `onfinish` reuses the last frame and starts the next. Reduced motion and slow links start it paused.
+
+The camera is Ready, Shooting for `SHOT_MS`, or Winding after the 36th picture. Presses count only when it is Ready.
 
 ### 11. Theme and admin sidebar
 

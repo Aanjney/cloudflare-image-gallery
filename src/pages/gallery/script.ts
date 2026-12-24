@@ -12,7 +12,7 @@ import {
   wrapClientIife,
 } from '../shared/script';
 import { emitThemeToggle } from '../shared/theme';
-import { CLS, CONTACT_EMAIL, ID } from './markup';
+import { CLS, CONTACT_EMAIL, ICON, ID } from './markup';
 import { SPARE_TONES, STOCKS, THEME_COLORS } from './stocks';
 
 /** JSON inside a script tag. Escaping "<" stops a caption from closing the tag. */
@@ -49,12 +49,17 @@ ${emitThemeToggle(THEME_COLORS)}
   const DEFAULT_VARIANT = ${JSON.stringify(GALLERY_GRID_DEFAULT_VARIANT)};
   const VARIANTS = ${JSON.stringify(GALLERY_GRID_VARIANTS)};
   const CONTACT_EMAIL = ${JSON.stringify(CONTACT_EMAIL)};
-  /* Must match the furthest the pull animation moves the strip. */
-  const STRIP_TRAVEL = Math.min(innerWidth * 0.45, 420);
-  /* The strip is decoration in motion, so it takes smaller images than the frames. */
+  /* The strip never stops moving, so it takes smaller images than the frames. */
   const STRIP_SOFTNESS = 1.4;
-  /* A place with fewer photos than this gets captions only, no title tile. */
-  const PLACE_TILE_MIN = 3;
+  const STRIP_SPEED = 38;
+  /* Scrolling pulls the film faster, up to this many times. */
+  const STRIP_MAX_RATE = 10;
+  /* One perforation. A frame advance must be a multiple, or the holes jump when a frame is reused. */
+  const PERFORATION = 22;
+  const ROLL_LENGTH = 36;
+  const MAX_PRINTS = 14;
+  /* Also keeps the flash under three a second, the limit for photosensitive viewers. */
+  const SHOT_MS = 450;
   /* The strip is the first screen. On slow links it gets the bandwidth first, for at most this long. */
   const STRIP_TIMEOUT_MS = 2500;
   const LOUPE_ZOOM = 3;
@@ -66,6 +71,9 @@ ${emitThemeToggle(THEME_COLORS)}
   const dockCount = byId('${ID.dockCount}');
   const sheetToggle = byId('${ID.sheetToggle}');
   const shutter = byId('${ID.shutter}');
+  const cartridge = byId('${ID.cartridge}');
+  const table = byId('${ID.table}');
+  const shotsLeft = byId('${ID.shotsLeft}');
   const loupe = byId('${ID.loupe}');
   const loupeImg = loupe.querySelector('img');
   const carousel = byId('${ID.carousel}');
@@ -103,8 +111,6 @@ ${emitThemeToggle(THEME_COLORS)}
     return text.replace(/\\S+/g, (word) =>
       /\\d/.test(word) ? word.toUpperCase() : word.toLowerCase().replace(/(^|[(-])\\S/g, (ch) => ch.toUpperCase()));
   }
-  const longestWord = (text) => Math.max(...text.split(/\\s+/).map((word) => word.length), 4);
-
   function setSources(img, id, cssWidth) {
     img.sizes = Math.ceil(cssWidth / densityCut) + 'px';
     img.srcset = VARIANTS.map((v) => imageUrl(id, v) + ' ' + v.width + 'w').join(', ');
@@ -203,7 +209,16 @@ ${emitThemeToggle(THEME_COLORS)}
     const title = el('h2', '', roll.name);
     title.style.setProperty('--len', Math.max(roll.name.length, 6));
     const info = el('div', 'roll-info');
-    info.append(canister(roll), (roll.info = el('p')));
+    const open = el('button', 'roll-open');
+    open.type = 'button';
+    open.innerHTML = ${JSON.stringify(ICON.flip)};
+    open.append('Flip through');
+    open.setAttribute('aria-label', 'Flip through ' + roll.name);
+    open.addEventListener('click', () => {
+      const first = playlistOf(roll)[0];
+      launch(first, { roll, focus: open });
+    });
+    info.append(canister(roll), (roll.info = el('p')), open);
     head.append(title, info);
     roll.wall = el('div', 'wall');
     section.append(head, roll.wall);
@@ -241,23 +256,6 @@ ${emitThemeToggle(THEME_COLORS)}
     return frame;
   }
 
-  function buildPlaceTile(place) {
-    const tile = el('div', 'place');
-    const box = el('div');
-    const name = el('b', '', place.name);
-    name.style.setProperty('--len', longestWord(place.name));
-    box.append((place.label = el('span')), name);
-    tile.append(box);
-    return tile;
-  }
-
-  function placeTile(place) {
-    place.tile = place.tile || buildPlaceTile(place);
-    const years = [...new Set(place.items.map((item) => item.year).filter(Boolean))].sort();
-    place.label.textContent = [plural(place.items.length, 'frame'), ...years].join(', ');
-    return place.tile;
-  }
-
   /* Inserts what is missing and leaves nodes in place. Reinserting one would drop its focus and replay its animation. */
   function fill(parent, nodes) {
     let next = parent.firstChild;
@@ -273,17 +271,11 @@ ${emitThemeToggle(THEME_COLORS)}
       const names = roll.places.map((place) => place.name).filter(Boolean);
       const count = roll.places.reduce((n, place) => n + place.items.length, 0);
       roll.info.textContent = [roll.maker, plural(count, 'frame')].filter(Boolean).join(', ') + '. ' + names.join(', ');
-      fill(roll.wall, roll.places.flatMap((place) => {
-        const tiles = place.items.map((item) => (frames.get(item.id) || { frame: buildFrame(item) }).frame);
-        return place.name && place.items.length >= PLACE_TILE_MIN ? [placeTile(place), ...tiles] : tiles;
-      }));
+      fill(roll.wall, playlistOf(roll).map((item) => (frames.get(item.id) || { frame: buildFrame(item) }).frame));
       return roll.section;
     }));
     fill(dockRolls, rolls.map((roll) => roll.link));
-    const places = new Set(order.map((item) => item.place).filter(Boolean)).size;
-    byId('${ID.tally}').textContent =
-      [plural(order.length, 'frame'), plural(rolls.length, 'film stock'), plural(places, 'place')].join(', ') + '. One roll at a time.';
-    shutter.disabled = sheetToggle.disabled = false;
+    shutter.disabled = sheetToggle.disabled = cartridge.disabled = false;
   }
 
   /* Reads every width first, then writes, so the browser lays out once. */
@@ -293,42 +285,121 @@ ${emitThemeToggle(THEME_COLORS)}
       .forEach(([img, id, width]) => setSources(img, id, width));
   }
 
-  /* One landscape frame per place first, so the strip shows the range of the work. */
+  /* ---- The film strip ---- */
+
+  const reel = { items: [], next: 0, step: 0, width: 0, rate: 1, visible: false, advance: null };
+  reel.paused = calm.matches || isSlowLink;
+
+  function showOnStrip(img) {
+    const item = reel.items[reel.next++ % reel.items.length];
+    /* Later pages join the queue on the next lap. */
+    if (reel.next % reel.items.length === 0) { reel.items = shuffle(order.slice()); reel.next = 0; }
+    img.dataset.id = item.id;
+    img.removeAttribute('srcset');
+    img.removeAttribute('src');
+    img.style.background = item.placeholder || '';
+    setSources(img, item.id, reel.width / STRIP_SOFTNESS);
+  }
+
   function fillStrip() {
-    const wide = order.filter((item) => item.ratio > 1);
-    const pool = wide.length ? wide : order;
-    const byPlace = new Map(shuffle(pool.slice()).map((item) => [item.place, item]));
-    const probe = strip.appendChild(el('img'));
-    const width = probe.getBoundingClientRect().width;
-    const needed = Math.min(Math.ceil((innerWidth + STRIP_TRAVEL) / width) + 1, 16);
-    const picks = [...new Set([...shuffle([...byPlace.values()]), ...shuffle(pool.slice())])].slice(0, needed);
-    /* Few photos still make a strip long enough to cross the screen. */
-    for (let i = 0; picks.length < needed; i++) picks.push(picks[i]);
-    const imgs = picks.map((item) => {
+    if (!reel.items.length) reel.items = shuffle(order.slice());
+    strip.replaceChildren(el('img'));
+    reel.width = strip.firstChild.getBoundingClientRect().width;
+    reel.step = Math.ceil((reel.width + 8) / PERFORATION) * PERFORATION;
+    if (reel.advance) reel.advance.cancel();
+    reel.advance = null;
+    strip.style.setProperty('--step', reel.step + 'px');
+    const imgs = Array.from({ length: Math.ceil(innerWidth / reel.step) + 2 }, () => {
       const img = el('img');
       img.alt = '';
       img.decoding = 'async';
-      img.style.background = item.placeholder || '';
       return img;
     });
     strip.replaceChildren(...imgs);
     return new Promise((resolve) => {
       let left = 0;
       imgs.forEach((img, i) => {
-        const { left: x, right } = img.getBoundingClientRect();
-        if (right > 0 && x < innerWidth) {
+        /* The first two wait in the canister. */
+        if (i > 1) {
           left++;
           img.fetchPriority = 'high';
           const settle = () => --left === 0 && resolve();
           img.addEventListener('load', settle, { once: true });
           img.addEventListener('error', settle, { once: true });
         }
-        setSources(img, picks[i].id, width / STRIP_SOFTNESS);
+        showOnStrip(img);
       });
-      if (!left) resolve();
       setTimeout(resolve, STRIP_TIMEOUT_MS);
     });
   }
+
+  /* Moves the film by one frame. The browser's compositor runs it, so script only works between frames. */
+  function advanceFilm() {
+    const advance = strip.animate(
+      [{ transform: 'translateX(0)' }, { transform: 'translateX(' + reel.step + 'px)' }],
+      { duration: (reel.step / STRIP_SPEED) * 1000, fill: 'forwards' },
+    );
+    advance.updatePlaybackRate(reel.rate);
+    advance.onfinish = () => {
+      /* The frame that left on the right goes back into the canister with the next photo. */
+      const img = strip.lastElementChild;
+      strip.prepend(img);
+      img.fetchPriority = 'auto';
+      showOnStrip(img);
+      advance.cancel();
+      advanceFilm();
+    };
+    reel.advance = advance;
+  }
+  function runFilm() {
+    if (!reel.step) return;
+    if (reel.paused || !reel.visible || carousel.open) {
+      if (reel.advance) reel.advance.pause();
+    } else if (reel.advance) reel.advance.play();
+    else advanceFilm();
+  }
+  function setFilmPaused(paused) {
+    reel.paused = paused;
+    cartridge.classList.toggle('paused', paused);
+    cartridge.setAttribute('aria-label', paused ? 'Play the film' : 'Pause the film');
+    runFilm();
+  }
+  setFilmPaused(reel.paused);
+  cartridge.addEventListener('click', () => setFilmPaused(!reel.paused));
+  new IntersectionObserver((entries) => {
+    reel.visible = entries[entries.length - 1].isIntersecting;
+    runFilm();
+  }).observe(cartridge);
+  function setFilmRate(rate) {
+    reel.rate = rate;
+    if (reel.advance) reel.advance.updatePlaybackRate(rate);
+  }
+  let lastScroll = scrollY;
+  let coast = 0;
+  document.addEventListener('scroll', () => {
+    if (reel.visible) setFilmRate(Math.min(1 + Math.abs(scrollY - lastScroll) / 6, STRIP_MAX_RATE));
+    lastScroll = scrollY;
+    clearTimeout(coast);
+    coast = setTimeout(setFilmRate, 120, 1);
+  }, { passive: true });
+  let resizeTimer = 0;
+  let stripFor = innerWidth;
+  addEventListener('resize', () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      /* Phones also resize when the address bar hides. That leaves the frames as they are. */
+      if (!reel.step) return;
+      const frameWidth = strip.firstElementChild.getBoundingClientRect().width;
+      if (innerWidth === stripFor && frameWidth === reel.width) return;
+      stripFor = innerWidth;
+      fillStrip();
+      runFilm();
+    }, 200);
+  });
+  strip.addEventListener('click', (e) => {
+    const item = order.find((candidate) => candidate.id === e.target.dataset.id);
+    if (item) launch(item, { node: e.target, focus: cartridge });
+  });
 
   /* ---- What is on screen ---- */
 
@@ -378,6 +449,8 @@ ${emitThemeToggle(THEME_COLORS)}
       });
       stripSettled = stripSettled || fillStrip();
       stripSettled.then(() => loadFrames(page));
+      runFilm();
+      if (!prints) nearEnd.observe(end);
       if (carousel.open) showDetails();
     }, () => { failed = true; }, undefined, FIRST_PAGE).then(() => {
       if (order.length) return;
@@ -387,7 +460,15 @@ ${emitThemeToggle(THEME_COLORS)}
 
   /* ---- Viewer ---- */
 
-  const indexOfCurrent = () => order.findIndex((item) => item.id === currentId);
+  /* What opened the viewer: a grid frame, a strip or table photo (node), or a roll's button (roll). */
+  let opener = {};
+  const playlistOf = (roll) => roll.places.flatMap((place) => place.items);
+  const playlist = () => (opener.roll ? playlistOf(opener.roll) : order);
+  const at = (offset) => {
+    const list = playlist();
+    const index = list.findIndex((item) => item.id === currentId);
+    return list[(index + offset + list.length * 2) % list.length];
+  };
 
   /* The viewer has no density cap, so a dense phone shows the grid image until the sharper one loads. */
   function preload(item) {
@@ -401,13 +482,13 @@ ${emitThemeToggle(THEME_COLORS)}
   }
 
   function showDetails() {
-    const index = indexOfCurrent();
-    const item = order[index];
+    const item = at(0);
+    const list = playlist();
     const place = item.place || item.roll.name;
     cPlace.textContent = place;
     cPlace.style.setProperty('--len', Math.max(place.length, 8));
     cDetails.textContent = [item.filmStock ? item.roll.label : '', [titleCase(item.cameraBody || ''), item.year].filter(Boolean).join(', ')].filter(Boolean).join('\\n');
-    cCounter.textContent = String(index + 1).padStart(2, '0') + ' / ' + String(order.length).padStart(2, '0');
+    cCounter.textContent = String(list.indexOf(item) + 1).padStart(2, '0') + ' / ' + String(list.length).padStart(2, '0');
   }
 
   function show(item) {
@@ -426,9 +507,7 @@ ${emitThemeToggle(THEME_COLORS)}
       cImg.src = full.src;
       cImg.classList.remove('loading');
       carousel.removeAttribute('aria-busy');
-      const at = indexOfCurrent();
-      const reach = isSlowLink ? [1] : [1, -1, 2];
-      reach.forEach((step) => preload(order[(at + step + order.length * 2) % order.length]));
+      (isSlowLink ? [1] : [1, -1, 2]).forEach((offset) => preload(at(offset)));
     };
     if (full.complete && full.naturalWidth > 0) return showFull();
     const { img } = frames.get(item.id);
@@ -441,7 +520,7 @@ ${emitThemeToggle(THEME_COLORS)}
   }
 
   function step(by) {
-    show(order[(indexOfCurrent() + by + order.length) % order.length]);
+    show(at(by));
     stage.style.transform = '';
     if (!calm.matches && cImg.animate) {
       cImg.animate(
@@ -451,37 +530,43 @@ ${emitThemeToggle(THEME_COLORS)}
     }
   }
 
-  /* The frame and the viewer image share a name for one transition, so one grows out of the other. */
-  function swapWithFrame(id, opening, update) {
-    const { shot } = frames.get(id);
-    const from = opening ? shot : cImg;
-    const to = opening ? cImg : shot;
+  /* The photo and the viewer image share a name for one transition, so one grows out of the other. */
+  function swap(from, to, update) {
     morph(
-      () => nameForMorph(from, 'photo'),
+      () => { if (from && to) nameForMorph(from, 'photo'); },
       () => {
         clearMorph();
-        nameForMorph(to, 'photo');
+        if (from && to) nameForMorph(to, 'photo');
         update();
       },
     );
   }
 
-  function openViewer(item) {
-    hideLoupe();
-    show(item);
-    document.documentElement.style.overflow = 'hidden';
-    carousel.showModal();
+  function launch(item, from) {
+    swap(from.node, cImg, () => {
+      hideLoupe();
+      opener = { id: item.id, ...from };
+      show(item);
+      document.documentElement.style.overflow = 'hidden';
+      carousel.showModal();
+      runFilm();
+    });
   }
 
   function closeViewer() {
-    const id = currentId;
     if (!carousel.open) return;
-    const { frame } = frames.get(id);
-    swapWithFrame(id, false, () => {
+    const { frame, shot } = frames.get(currentId);
+    const { inGrid, id, focus } = opener;
+    /* From the grid, close onto the photo shown last. From elsewhere, go back to where the visitor was. */
+    const node = inGrid ? shot : id === currentId && opener.node;
+    swap(node && cImg, node, () => {
       carousel.close();
-      const { top, bottom } = frame.getBoundingClientRect();
-      if (top < 0 || bottom > innerHeight) frame.scrollIntoView({ block: 'center', behavior: 'instant' });
-      frame.focus({ preventScroll: true });
+      if (inGrid) {
+        const { top, bottom } = frame.getBoundingClientRect();
+        if (top < 0 || bottom > innerHeight) frame.scrollIntoView({ block: 'center', behavior: 'instant' });
+      }
+      (inGrid ? frame : focus).focus({ preventScroll: true });
+      runFilm();
     });
   }
 
@@ -489,12 +574,7 @@ ${emitThemeToggle(THEME_COLORS)}
     const frame = e.target.closest('.frame');
     if (!frame) return;
     const item = order.find((candidate) => candidate.id === frame.dataset.id);
-    swapWithFrame(item.id, true, () => openViewer(item));
-  });
-  shutter.addEventListener('click', () => {
-    openViewer(order[Math.floor(Math.random() * order.length)]);
-    carousel.classList.add('flash');
-    setTimeout(() => carousel.classList.remove('flash'), 500);
+    launch(item, { node: frames.get(item.id).shot, inGrid: true });
   });
   carousel.addEventListener('close', () => { document.documentElement.style.overflow = ''; });
   /* Escape would close the dialog without the transition. */
@@ -592,6 +672,98 @@ ${emitThemeToggle(THEME_COLORS)}
   }, { passive: true });
   document.addEventListener('scroll', hideLoupe, { passive: true });
 
+  /* ---- The camera ---- */
+
+  /* Print centres in percent of the table, clear of the camera: beside it on wide screens, above it on tall ones. */
+  const WIDE_SLOTS = [[14, 22], [86, 26], [22, 70], [79, 73], [32, 18], [68, 17], [13, 48], [87, 52], [33, 82], [66, 84]];
+  const TALL_SLOTS = [[27, 18], [73, 22], [30, 52], [72, 58], [50, 34], [22, 80], [78, 84], [50, 72]];
+  let shots = ROLL_LENGTH;
+  let prints = 0;
+  let pile = [];
+  let nextPrint = null;
+  let shooting = false;
+
+  /* Built one ahead, so its photo is loaded by the time the shutter fires. */
+  function buildPrint() {
+    if (!pile.length) pile = shuffle(order.slice());
+    const item = pile.pop();
+    const print = el('button', 'print');
+    print.type = 'button';
+    print.style.setProperty('--ar', item.ratio.toFixed(4));
+    print.style.setProperty('--k', item.ratio < 1 ? 0.72 : 1);
+    const shot = el('span', 'shot');
+    const img = el('img');
+    img.alt = item.alt || 'Film photograph';
+    img.decoding = 'async';
+    shot.append(img);
+    print.append(shot, el('b', '', [item.place, item.year].filter(Boolean).join(', ') || item.roll.name));
+    print.addEventListener('click', () => launch(item, { node: shot, focus: print }));
+    setSources(img, item.id, item.ratio < 1 ? 170 : 236);
+    return print;
+  }
+
+  function dropPrint(fresh) {
+    const print = nextPrint || buildPrint();
+    const box = table.getBoundingClientRect();
+    const from = shutter.getBoundingClientRect();
+    const slots = box.width > box.height * 1.1 ? WIDE_SLOTS : TALL_SLOTS;
+    const [x, y] = slots[prints++ % slots.length].map((n) => n + Math.random() * 6 - 3);
+    const set = (name, value) => print.style.setProperty(name, value);
+    set('--x', x);
+    set('--y', y);
+    set('--r', (Math.random() * 18 - 9).toFixed(1));
+    set('--dx', from.left + from.width / 2 - box.left - (box.width * x) / 100 + 'px');
+    set('--dy', from.top + from.height / 2 - box.top - (box.height * y) / 100 + 'px');
+    if (fresh) print.classList.add('fresh');
+    table.append(print);
+    if (table.children.length > MAX_PRINTS) table.firstElementChild.remove();
+    nextPrint = buildPrint();
+    return print;
+  }
+
+  function setShots(n) {
+    shots = n;
+    shotsLeft.textContent = String(n).padStart(2, '0');
+  }
+
+  /* An empty camera winds its film back and starts a new roll. */
+  function rewind() {
+    if (calm.matches) return setShots(ROLL_LENGTH);
+    end.classList.add('winding');
+    const timer = setInterval(() => {
+      setShots(shots + 1);
+      if (shots < ROLL_LENGTH) return;
+      clearInterval(timer);
+      end.classList.remove('winding');
+    }, 45);
+  }
+
+  const end = shutter.parentElement;
+  shutter.addEventListener('click', () => {
+    if (shooting || end.classList.contains('winding')) return;
+    shooting = true;
+    setShots(shots - 1);
+    end.classList.add('used', 'flash');
+    shutter.classList.add('snap');
+    setTimeout(() => {
+      const print = dropPrint(true);
+      byId('${ID.printed}').textContent = 'Printed ' + print.textContent;
+    }, 160);
+    setTimeout(() => {
+      shooting = false;
+      end.classList.remove('flash');
+      shutter.classList.remove('snap');
+      if (!shots) rewind();
+    }, SHOT_MS);
+  });
+
+  const nearEnd = new IntersectionObserver((entries) => {
+    if (!entries.some((entry) => entry.isIntersecting) || !order.length) return;
+    nearEnd.disconnect();
+    /* A few prints are already on the table, so it is clear what the camera does. */
+    for (let i = 0; i < 4; i++) dropPrint(false);
+  }, { rootMargin: '800px 0px' });
+
   /* ---- Theme and contact ---- */
 
   initThemeToggle((apply) => {
@@ -603,10 +775,14 @@ ${emitThemeToggle(THEME_COLORS)}
   });
 
   byId('themeToggle').disabled = byId('${ID.copyEmail}').disabled = false;
+  /* Browsers without popovers go straight to the mail app. */
+  if (!('popover' in document.documentElement)) {
+    byId('${ID.mailToggle}').addEventListener('click', () => { location.href = 'mailto:' + CONTACT_EMAIL; });
+  }
   byId('${ID.copyEmail}').addEventListener('click', () => {
     navigator.clipboard.writeText(CONTACT_EMAIL).then(() => {
       copyLabel.textContent = 'Copied';
-      setTimeout(() => { copyLabel.textContent = 'Copy email'; }, 1500);
+      setTimeout(() => { copyLabel.textContent = 'Copy address'; }, 1500);
     }).catch(() => { prompt('Copy email:', CONTACT_EMAIL); });
   });
 

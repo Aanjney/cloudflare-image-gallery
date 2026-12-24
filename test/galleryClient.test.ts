@@ -33,6 +33,7 @@ function runGallery(
     connection?: { saveData?: boolean; effectiveType?: string };
     /** Runs view transition updates after a tick, as browsers do. Otherwise motion is off. */
     transitions?: boolean;
+    motion?: boolean;
   } = {},
 ) {
   const window = new Window({ ...SCREEN, url: 'https://example.com/' });
@@ -42,8 +43,9 @@ function runGallery(
   document.head.innerHTML = '<meta name="theme-color">';
   document.body.innerHTML = body;
   const proto = window.HTMLElement.prototype as unknown as { getBoundingClientRect: () => object };
+  let boxWidth = 300;
   proto.getBoundingClientRect = () => {
-    const width = document.body.classList.contains('sheet') ? 100 : 300;
+    const width = document.body.classList.contains('sheet') ? 100 : boxWidth;
     return { left: 0, top: 0, right: width, bottom: 200, width, height: 200 };
   };
   if (opts.transitions) {
@@ -64,14 +66,39 @@ function runGallery(
     preloads.push(img);
     return img;
   }
+  const onScreen: ((isIntersecting: boolean) => void)[] = [];
   class Observer {
-    observe() {}
+    constructor(private callback: (entries: object[]) => void) {}
+    observe(target: object) {
+      onScreen.push((isIntersecting) => this.callback([{ target, isIntersecting }]));
+    }
     unobserve() {}
+    disconnect() {}
+  }
+  let film: { running: boolean; onfinish: () => void } | undefined;
+  if (opts.motion) {
+    Object.assign(window.HTMLElement.prototype, {
+      animate(this: { id: string }) {
+        const animation = {
+          running: true,
+          onfinish: () => {},
+          play: () => (animation.running = true),
+          pause: () => (animation.running = false),
+          cancel: () => (animation.running = false),
+          updatePlaybackRate: () => {},
+        };
+        if (this.id === 'strip') film = animation;
+        return animation;
+      },
+    });
   }
   const fetchMock = vi.fn(fetchImpl);
   const script = html.slice(html.lastIndexOf('<script>') + 8, html.lastIndexOf('</script>'));
+  const windowEvents: Record<string, () => void> = {};
   const globals = {
     window: {},
+    addEventListener: (type: string, listener: () => void) => (windowEvents[type] = listener),
+    scrollY: 0,
     document,
     localStorage: window.localStorage,
     fetch: fetchMock,
@@ -80,7 +107,7 @@ function runGallery(
       clipboard: { writeText: opts.writeText ?? (() => Promise.resolve()) },
       connection: opts.connection,
     },
-    matchMedia: () => ({ matches: !opts.transitions }),
+    matchMedia: () => ({ matches: !(opts.transitions || opts.motion) }),
     IntersectionObserver: Observer,
     innerWidth: SCREEN.width,
     innerHeight: SCREEN.height,
@@ -101,6 +128,18 @@ function runGallery(
     $$,
     fetchMock,
     preloads,
+    /** Tells every observer that its elements came on screen. */
+    showAll: () => onScreen.forEach((run) => run(true)),
+    hideAll: () => onScreen.forEach((run) => run(false)),
+    /** Resizes the window so that every element gets a new width. */
+    resize: async (width: number) => {
+      boxWidth = width;
+      windowEvents.resize();
+      await vi.advanceTimersByTimeAsync(200);
+    },
+    filmRuns: () => !!film?.running,
+    /** Ends the current one-frame move of the film. */
+    advanceFilm: () => film!.onfinish(),
     send,
     frameIds: () => $$('.frame').map((f) => f.dataset.id),
     gridImgs: () => $$('.frame img') as HTMLImageElement[],
@@ -253,13 +292,13 @@ describe('rolls', () => {
     expect(new Set(g.$$('.roll').map((r) => r.dataset.tone)).size).toBe(3);
   });
 
-  it('groups a roll by place, largest first, and titles only places with enough photos', async () => {
+  it('groups a roll by place, largest first', async () => {
     const g = await show([
       ...photos('d', 1, { location: 'DOHA' }),
       ...photos('u', 3, { location: 'SAR PASS' }),
     ]);
-    expect(g.$$('.place b').map((b) => b.textContent)).toEqual(['Sar Pass']);
-    expect(g.frameIds().at(-1)).toBe('d0');
+    const places = g.$$('.cap span:first-child').map((place) => place.textContent);
+    expect(places).toEqual(['Sar Pass', 'Sar Pass', 'Sar Pass', 'Doha']);
   });
 
   it('adds a later page to the rolls already on the page', async () => {
@@ -271,7 +310,6 @@ describe('rolls', () => {
     );
     await settle();
     expect(titles(g)).toEqual(['Gold']);
-    expect(g.$$('.place')).toHaveLength(1);
     expect(g.$$('.frame')).toHaveLength(4);
   });
 
@@ -281,7 +319,7 @@ describe('rolls', () => {
       firstPage: list(photos('a', 3, { filmStock: 'KODAK GOLD 200', location: 'X' }), 'c1'),
     });
     await settle();
-    const shown = [...g.$$('.frame'), ...g.$$('.place'), ...g.$$('.roll')];
+    const shown = [...g.$$('.frame'), ...g.$$('.roll')];
     const removed = shown.map((node) =>
       vi.spyOn(node.parentNode as ParentNode & Node, 'insertBefore'),
     );
@@ -296,7 +334,6 @@ describe('rolls', () => {
     const inserted = new Set(removed.flatMap((spy) => spy.mock.calls.map(([node]) => node)));
     expect(shown.filter((node) => inserted.has(node))).toEqual([]);
     expect(titles(g)).toEqual(['ColorPlus', 'Gold']);
-    expect(g.$$('.place span').map((label) => label.textContent)).toEqual(['4 frames', '5 frames']);
     expect(g.frameIds().slice(4, 5)).toEqual(['c0']);
   });
 
@@ -429,13 +466,149 @@ describe('viewer', () => {
     expect(g.$('#carouselStage').style.transform).toBe('');
   });
 
-  it('opens a photo from the shutter button, which waits for the photos', async () => {
-    const g = runGallery(async () => page(photos('a', 3)));
-    const shutter = g.$('#shutter') as HTMLButtonElement;
-    expect(shutter.disabled).toBe(true);
+  it('flips through one roll from its button, and gives focus back to it', async () => {
+    const g = runGallery(noFetch, {
+      firstPage: list([
+        ...photos('c', 2, { filmStock: 'KODAK COLORPLUS 200' }),
+        ...photos('g', 3, { filmStock: 'KODAK GOLD 200' }),
+      ]),
+    });
     await settle();
-    shutter.click();
+    const button = g.$$('.roll-open')[1];
+    expect(button.getAttribute('aria-label')).toBe('Flip through Gold');
+    button.click();
+    expect(g.counter()).toBe('01 / 03');
+    g.key('ArrowLeft');
+    expect(g.counter()).toBe('03 / 03');
+
+    const focus = vi.spyOn(button, 'focus');
+    g.send(g.viewer(), 'cancel');
+    expect(focus).toHaveBeenCalled();
+    g.$('.frame').click();
+    expect(g.counter()).toBe('01 / 05');
+  });
+});
+
+describe('film strip', () => {
+  const stripIds = (g: ReturnType<typeof runGallery>) =>
+    g.$$('#strip img').map((img) => img.dataset.id);
+
+  it('runs every photo through before repeating one', async () => {
+    const g = runGallery(noFetch, { firstPage: list(photos('a', 12)), motion: true });
+    await settle();
+    g.showAll();
+    const shown = stripIds(g);
+    const frames = shown.length;
+    for (let i = frames; i < 12; i++) {
+      g.advanceFilm();
+      shown.push(stripIds(g)[0]);
+    }
+    expect(new Set(shown).size).toBe(12);
+    expect(stripIds(g)).toHaveLength(frames);
+  });
+
+  it('stops for the canister button, and starts again', async () => {
+    const g = runGallery(noFetch, { firstPage: list(photos('a', 3)), motion: true });
+    await settle();
+    g.showAll();
+    expect(g.filmRuns()).toBe(true);
+    g.$('#cartridge').click();
+    expect(g.filmRuns()).toBe(false);
+    expect(g.$('#cartridge').getAttribute('aria-label')).toBe('Play the film');
+    g.$('#cartridge').click();
+    expect(g.filmRuns()).toBe(true);
+  });
+
+  it('stops while the viewer covers it', async () => {
+    const g = runGallery(noFetch, { firstPage: list(photos('a', 3)), motion: true });
+    await settle();
+    g.showAll();
+    g.$('.frame').click();
+    expect(g.filmRuns()).toBe(false);
+    g.send(g.viewer(), 'cancel');
+    expect(g.filmRuns()).toBe(true);
+  });
+
+  it('stops off screen', async () => {
+    const g = runGallery(noFetch, { firstPage: list(photos('a', 3)), motion: true });
+    await settle();
+    g.showAll();
+    g.hideAll();
+    expect(g.filmRuns()).toBe(false);
+  });
+
+  it('measures the frames again when only the window height changes', async () => {
+    const g = runGallery(noFetch, { firstPage: list(photos('a', 3)), motion: true });
+    await settle();
+    g.showAll();
+    const step = () => g.$('#strip').style.getPropertyValue('--step');
+    expect(step()).toBe('308px');
+    await g.resize(454);
+    expect(step()).toBe('462px');
+    expect(g.filmRuns()).toBe(true);
+  });
+
+  it('waits for the button on a slow connection', async () => {
+    const connection = { saveData: true };
+    const g = runGallery(noFetch, { firstPage: list(photos('a', 3)), motion: true, connection });
+    await settle();
+    g.showAll();
+    expect(g.filmRuns()).toBe(false);
+  });
+
+  it('waits for the button when the system asks for less motion', async () => {
+    const g = runGallery(noFetch, { firstPage: list(photos('a', 3)) });
+    await settle();
+    g.showAll();
+    expect(g.filmRuns()).toBe(false);
+    expect(g.$('#cartridge').getAttribute('aria-label')).toBe('Play the film');
+  });
+});
+
+describe('camera', () => {
+  const camera = async (opts: { motion?: boolean } = {}) => {
+    const g = runGallery(noFetch, { firstPage: list(photos('a', 40)), ...opts });
+    await settle();
+    g.showAll();
+    const press = async () => {
+      g.$('#shutter').click();
+      await vi.advanceTimersByTimeAsync(450);
+    };
+    return { g, press, left: () => g.$('#shotsLeft').textContent };
+  };
+
+  it('prints one photo a press, onto the few already there', async () => {
+    const { g, press, left } = await camera();
+    expect(g.$$('.print')).toHaveLength(4);
+    await press();
+    expect(g.$$('.print')).toHaveLength(5);
+    expect(left()).toBe('35');
+    expect(g.$('#printed').textContent).toMatch(/^Printed /);
+  });
+
+  it('ignores presses while the shutter is moving', async () => {
+    const { g, left } = await camera();
+    for (let i = 0; i < 5; i++) g.$('#shutter').click();
+    await vi.advanceTimersByTimeAsync(450);
+    expect(left()).toBe('35');
+  });
+
+  it('opens a print in the viewer', async () => {
+    const { g } = await camera();
+    g.$('.print').click();
     expect(g.viewer().open).toBe(true);
+  });
+
+  it('rewinds after 36 pictures and keeps the table from filling up', async () => {
+    const { g, press, left } = await camera({ motion: true });
+    for (let i = 0; i < 36; i++) await press();
+    expect(left()).toBe('00');
+    expect(g.$$('.print')).toHaveLength(14);
+    g.$('#shutter').click();
+    await vi.advanceTimersByTimeAsync(36 * 45);
+    expect(left()).toBe('36');
+    await press();
+    expect(left()).toBe('35');
   });
 });
 
