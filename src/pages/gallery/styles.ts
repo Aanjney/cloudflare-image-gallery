@@ -31,7 +31,6 @@ img,svg{display:block}
 .plate-nav button,.carousel-close{outline-color:var(--ink)}
 .dock a,.dock button,.mail a,.mail button{outline-color:var(--edge)}
 main:focus{outline:0}
-.defs{position:absolute}
 .icon{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .skip-link{position:absolute;top:-10rem;left:1rem;z-index:20;padding:.7rem 1rem;background:#000;color:#fff}
 .skip-link:focus{top:1rem}
@@ -45,21 +44,22 @@ h1 .tall{display:none}
 .strip{position:absolute;left:calc(var(--step,460px)*-2);top:0;display:flex;gap:calc(var(--step,460px) - var(--frame)*1.5);padding:26px 0;background:${HOLE_ROW} 0 4px/22px 18px repeat-x,${HOLE_ROW} 0 calc(100% - 4px)/22px 18px repeat-x,var(--film);width:max-content;min-width:calc(100% + var(--step,460px)*2);height:100%;will-change:transform;cursor:pointer}
 .strip img{flex:none;height:var(--frame);width:calc(var(--frame)*1.5);object-fit:cover;background:#222}
 .developer{position:absolute;left:0;top:26px;bottom:26px;width:clamp(150px,34vw,560px);backdrop-filter:invert(1) sepia(.55) saturate(1.7);-webkit-backdrop-filter:invert(1) sepia(.55) saturate(1.7);border-right:3px solid var(--edge);pointer-events:none}
-.can{width:100px;aspect-ratio:2/3;overflow:visible}
-.can text{font:26px var(--display);text-anchor:middle;fill:var(--can)}
-.cartridge{position:absolute;left:clamp(-64px,-4vw,-28px);top:50%;height:calc(100% + 36px);translate:0 -50%}
-.cartridge .can{height:100%;width:auto}
-.can-pause,.can-play{fill:var(--can);opacity:0}
-.cartridge.paused text,.cartridge:focus-visible text{opacity:0}
-.cartridge.paused .can-play,.cartridge:not(.paused):focus-visible .can-pause{opacity:1}
+.cartridge{position:absolute;left:0;top:50%;height:126%;translate:-12% -50%;filter:drop-shadow(6px 4px 10px #0008)}
+.cartridge img{display:block;height:100%;width:auto}
+.film-toggle{position:absolute;left:54%;top:55%;width:60px;translate:-50% -50%;border-radius:50%;background:#0b0b0b;fill:#fff;opacity:0;transition:opacity .15s}
+.film-pause,.paused .film-play{display:inline}
+.film-play,.paused .film-pause{display:none}
+.cartridge.paused .film-toggle,.cartridge:focus-visible .film-toggle{opacity:1}
 
 .roll{position:relative;overflow:clip;padding-bottom:clamp(3rem,8vw,7rem)}
 .roll::before{content:'';display:block;height:26px;background:${HOLE_ROW} 0 4px/22px 18px repeat-x,var(--film)}
 .roll-head{padding:clamp(2.5rem,7vw,6rem) var(--pad) clamp(1.2rem,2.5vw,2.2rem)}
 .roll-head h2{font-size:clamp(2.6rem,calc(142vw/var(--len)),17rem);line-height:.95;overflow-wrap:anywhere}
 .roll-info{display:flex;align-items:center;gap:1.1rem;margin-top:clamp(.8rem,2vw,1.6rem);font-size:clamp(1rem,1.5vw,1.35rem)}
-.roll-info .can{width:52px;flex:none}
-.roll-open{display:inline-flex;align-items:center;gap:.5rem;flex:none;height:44px;padding:0 1rem 0 .8rem;border:2px solid currentColor;border-radius:4px;font-size:1rem;white-space:nowrap;margin-left:auto}
+.roll-info .can{width:auto;height:clamp(104px,10vw,150px);flex:none;filter:drop-shadow(0 6px 8px #0006)}
+.roll-open{display:grid;place-items:center;flex:none;width:76px;height:56px;border:2px solid currentColor;border-radius:4px;margin-left:auto}
+.roll-open .icon{width:46px;height:28px}
+.solid{fill:currentColor}
 .roll-info p{max-width:52ch;text-wrap:pretty}
 
 /* Justified rows without layout script: each frame grows in step with its aspect ratio.
@@ -77,8 +77,9 @@ h1 .tall{display:none}
 .dock{position:fixed;z-index:5;left:50%;bottom:calc(14px + env(safe-area-inset-bottom));translate:-50% 0;display:flex;align-items:center;gap:4px;max-width:calc(100vw - 20px);padding:22px 10px;color:#fff;border-radius:5px;background:${HOLE_ROW} 0 2px/22px 18px repeat-x,${HOLE_ROW} 0 calc(100% - 2px)/22px 18px repeat-x,var(--film);box-shadow:0 8px 30px #0007}
 .dock-rolls{display:flex;overflow-x:auto;scrollbar-width:none}
 .dock-rolls a{flex:none;display:grid;place-items:center;width:38px;height:48px;background:none}
-.dock-rolls .can{width:24px;transition:translate .3s var(--out),scale .3s var(--out);opacity:.75}
-.dock-rolls a[aria-current] .can{scale:1.3;opacity:1}
+/* The Kodak rolls are all yellow, so each one stands on its chapter's colour. */
+.dock-rolls .can{box-sizing:border-box;width:30px;height:42px;padding:3px;object-fit:contain;background:var(--can);border-radius:3px;transition:translate .3s var(--out);opacity:.75}
+.dock-rolls a[aria-current] .can{opacity:1;box-shadow:0 0 0 1px var(--film),0 0 0 3px #fff}
 .dock button{display:flex;align-items:center;justify-content:center;gap:.5rem;min-width:44px;height:48px;padding:0 .6rem;white-space:nowrap;border-radius:3px}
 .dock button[aria-pressed=true]{background:var(--edge);color:#000}
 .dock-count{min-width:2.4ch;padding-right:.3rem;text-align:right;color:var(--edge);font-variant-numeric:tabular-nums}
@@ -88,16 +89,15 @@ h1 .tall{display:none}
   h1 .wide{display:none}
   .reel{--frame:clamp(130px,25svh,340px)}
   .developer{width:62vw}
-  .cartridge{height:100%;left:-46px}
+  .cartridge{height:104%}
 }
 [data-theme=light] #themeToggle .icon{fill:#ffd23f}
-@media(max-width:640px){.roll-info{flex-wrap:wrap}.roll-info p{flex:1 1 calc(100% - 80px)}.roll-open{margin:0}.dock-rolls a{width:34px}}
+@media(max-width:640px){.roll-info{gap:.8rem}.roll-info p{flex:1}.roll-open{width:62px;height:48px}.roll-open .icon{width:38px}.dock-rolls a{width:34px}}
 @media(max-width:400px){.dock-count{display:none}}
 .dock-rolls{min-width:0}
 .mail{display:none;position:fixed;inset:auto auto calc(118px + env(safe-area-inset-bottom)) 50%;translate:-50% 0;border:0;padding:6px;gap:2px;background:var(--film);color:#fff;border-radius:5px;box-shadow:0 8px 30px #0007}
 .mail:popover-open{display:flex}
 .mail a,.mail button{display:flex;align-items:center;gap:.6rem;height:48px;padding:0 1rem;white-space:nowrap;text-decoration:none;border-radius:3px}
-@media(max-width:640px){#sheetToggle span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}
 
 /* Contact sheet: the same frames, small and negative. */
 .sheet .roll{--paper:#0b0b0b;--ink:#ffb469;padding-bottom:1.5rem}
@@ -140,7 +140,7 @@ h1 .tall{display:none}
 }
 
 /* The last thing on the page is a camera that prints your photos onto the table around it. */
-.end{position:relative;display:grid;grid-template-rows:1fr auto 1fr auto;justify-items:center;min-height:max(100svh,640px);padding:60px var(--pad) 130px;overflow:clip}
+.end{position:relative;display:grid;grid-template-rows:1fr auto 1fr auto auto;justify-items:center;min-height:max(100svh,640px);padding:60px var(--pad) 130px;overflow:clip}
 .end::before{content:'';position:absolute;inset:0 0 auto;height:26px;background:${HOLE_ROW} 0 4px/22px 18px repeat-x,var(--film)}
 .camera{grid-row:2;position:relative;z-index:2;width:clamp(250px,27vw,390px);filter:drop-shadow(0 16px 14px #0004)}
 .camera svg{width:100%;height:auto;overflow:visible}
@@ -151,6 +151,7 @@ h1 .tall{display:none}
 .camera:active .cam-button,.snap .cam-button{translate:0 9px}
 .hint{grid-row:3;z-index:2;align-self:start;margin-top:1rem;transition:opacity .4s}
 .end.used .hint{opacity:0}
+.credits{max-width:64ch;grid-row:5;z-index:2;margin-top:.5rem;font-size:.8rem;text-align:center;text-wrap:balance;opacity:.8}
 .end-legal{grid-row:4;z-index:2;display:flex;gap:1.5rem}
 .unseen{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .table{position:absolute;inset:44px 0 130px}
@@ -158,13 +159,12 @@ h1 .tall{display:none}
 .print .shot img{opacity:1}
 .print b{display:block;padding:.35rem 0 .4rem;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .print:hover,.print:focus-visible{z-index:1}
-@media(max-aspect-ratio:4/5){.end{grid-template-rows:1.5fr auto .2fr auto}.table{bottom:240px}.camera{width:clamp(250px,40vw,390px)}.print{--p:clamp(132px,27vw,236px)}}
+@media(max-aspect-ratio:4/5){.end{grid-template-rows:1.5fr auto .2fr auto auto}.table{bottom:240px}.camera{width:clamp(250px,40vw,390px)}.print{--p:clamp(132px,27vw,236px)}}
 
 @media(hover:hover){
   .mail a:hover,.mail button:hover{background:#2c2c2c}
   .roll-open:hover{background:var(--ink);color:var(--paper)}
-  .cartridge:hover text{opacity:0}
-  .cartridge:not(.paused):hover .can-pause{opacity:1}
+  .cartridge:hover .film-toggle{opacity:1}
   .dock button:hover:not([aria-pressed=true]){background:#2c2c2c}
 }
 

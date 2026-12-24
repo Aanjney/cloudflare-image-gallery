@@ -273,6 +273,16 @@ describe('HTTP caching', () => {
     });
   });
 
+  describe('film roll photos', () => {
+    it('serves the photo in the page as an immutable webp', async () => {
+      const html = await (await get('/')).text();
+      const resp = await get(html.match(/src="(\/objects\/[^"]+)"/)![1]);
+      expect(resp.headers.get('Content-Type')).toBe('image/webp');
+      expect(directives(resp).get('immutable')).toBe(true);
+      expect(new TextDecoder().decode((await resp.arrayBuffer()).slice(8, 12))).toBe('WEBP');
+    });
+  });
+
   describe('photo list edge cache', () => {
     const FIRST_PAGE = '/api/images?limit=200';
 

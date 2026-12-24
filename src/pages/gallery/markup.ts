@@ -1,3 +1,4 @@
+import { photoUrl } from './photos';
 import { HOUSE_TONE } from './stocks';
 
 export const ID = {
@@ -36,7 +37,8 @@ const line = (d: string) =>
   `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
 
 export const ICON = {
-  flip: line('M7 7h13v12H7zM4 16V4h12'),
+  // One photo in front, with a neighbour sliding in on each side.
+  carousel: `<svg class="icon" viewBox="0 0 40 24" aria-hidden="true"><path class="solid" d="M11 3h18v18H11z"/><path d="M6.5 6H1.5v12h5M33.5 6h5v12h-5"/></svg>`,
   mail: line('M3 5h18v14H3zM3.5 6l8.5 7 8.5-7'),
   copy: line('M8 8h12v12H8zM4 16V4h12'),
   close: line('M5 5l14 14M19 5L5 19'),
@@ -48,15 +50,6 @@ export const ICON = {
     'M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1 2V16h5.2v-.2c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z',
   ),
 };
-
-/** A 35mm canister. Each use takes its colours from --can and --label. */
-const CANISTER_SYMBOL = `<svg width="0" height="0" class="defs" aria-hidden="true"><symbol id="can" viewBox="0 0 100 150">
-<rect x="37" y="0" width="26" height="16" rx="3" fill="#333"/><rect x="42" y="136" width="16" height="12" rx="2" fill="#333"/>
-<rect x="84" y="22" width="13" height="108" rx="2" fill="#262626"/>
-<rect x="12" y="20" width="74" height="112" style="fill:var(--can)"/><rect x="12" y="62" width="74" height="42" style="fill:var(--label)"/>
-<rect x="20" y="20" width="9" height="112" fill="#fff" opacity=".28"/><rect x="70" y="20" width="16" height="112" opacity=".22"/>
-<rect x="8" y="11" width="82" height="12" rx="4" fill="#3d3d3d"/><rect x="8" y="128" width="82" height="12" rx="4" fill="#3d3d3d"/>
-</symbol></svg>`;
 
 /** A 90s point-and-shoot, seen from the front. The iris, flash, counter and button move when it fires. */
 const CAMERA = `<svg viewBox="0 0 420 262" aria-hidden="true">
@@ -75,9 +68,11 @@ const CAMERA = `<svg viewBox="0 0 420 262" aria-hidden="true">
 <circle cx="352" cy="126" r="8" fill="#5b1a14"/><text x="343" y="226" class="cam-name">Schwartz</text>
 <defs><radialGradient id="glass" cx=".4" cy=".35"><stop offset="0" stop-color="#7d8fd6"/><stop offset=".45" stop-color="#3b2a6b"/><stop offset="1" stop-color="#0b0a18"/></radialGradient></defs></svg>`;
 
+const credit = (file: string, title: string) =>
+  `<a href="https://commons.wikimedia.org/wiki/File:${file}">${title}</a>`;
+
 export function buildGalleryBody(): string {
-  return `${CANISTER_SYMBOL}
-<a href="#${ID.grid}" class="skip-link">Skip to photos</a>
+  return `<a href="#${ID.grid}" class="skip-link">Skip to photos</a>
 
 <header class="hero" data-tone="${HOUSE_TONE}">
   <h1>Stills <br class="tall">from <br class="wide">my <br class="tall">film camera</h1>
@@ -85,7 +80,8 @@ export function buildGalleryBody(): string {
     <div class="strip" id="${ID.strip}" aria-hidden="true"></div>
     <div class="developer" aria-hidden="true"></div>
     <button type="button" class="cartridge" id="${ID.cartridge}" disabled aria-label="Pause the film">
-      <svg class="can" viewBox="0 0 100 150" aria-hidden="true"><use href="#can"/><text x="49" y="93">36</text><path class="can-pause" d="M39 73h7v20h-7zM52 73h7v20h-7z"/><path class="can-play" d="M41 72l19 11-19 11z"/></svg>
+      <img src="${photoUrl('kodak-gold-large-v1.webp')}" width="466" height="800" alt="" />
+      <svg class="film-toggle" viewBox="0 0 48 48" aria-hidden="true"><path class="film-pause" d="M17 15h5v18h-5zM26 15h5v18h-5z"/><path class="film-play" d="M19 14l15 10-15 10z"/></svg>
     </button>
   </div>
 </header>
@@ -94,7 +90,7 @@ export function buildGalleryBody(): string {
 
 <div class="dock" role="group" aria-label="Gallery controls">
   <div class="dock-rolls" id="${ID.dockRolls}"></div>
-  <button type="button" id="${ID.sheetToggle}" disabled aria-pressed="false">${ICON.sheet}<span>Contact sheet</span></button>
+  <button type="button" id="${ID.sheetToggle}" disabled aria-pressed="false" aria-label="Contact sheet" title="Contact sheet">${ICON.sheet}</button>
   <button type="button" id="${ID.mailToggle}" popovertarget="${ID.mail}" aria-label="Contact">${ICON.mail}</button>
   <button type="button" id="themeToggle" disabled aria-label="Toggle light/dark mode">${ICON.bulb}</button>
   <span class="dock-count" id="${ID.dockCount}" aria-hidden="true">S</span>
@@ -125,5 +121,6 @@ export function buildGalleryBody(): string {
   <p class="hint" aria-hidden="true">Press the shutter</p>
   <p class="unseen" id="${ID.printed}" aria-live="polite"></p>
   <p class="end-legal"><span>A project by Aanjney</span> <span>&copy; ${new Date().getFullYear()}</span></p>
+  <p class="credits">Film roll photos, cut out: ${credit('Kodak_ColorPlus_200_135_film_cartridge_and_box.jpg', 'ColorPlus')} and ${credit('Kodak_Ultramax_400_135_film_cartridge_and_box_(02).jpg', 'Ultramax')} by El Grafo, ${credit('Kodak_Gold_200.jpg', 'Gold')} by DYVER, <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>. ${credit('Leica_Contax_cartridges.jpg', 'Unlabelled roll')} by Runner1616, <a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>.</p>
 </footer>`;
 }

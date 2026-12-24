@@ -13,6 +13,7 @@ import {
 } from '../shared/script';
 import { emitThemeToggle } from '../shared/theme';
 import { CLS, CONTACT_EMAIL, ICON, ID } from './markup';
+import { ROLL_PHOTOS } from './photos';
 import { SPARE_TONES, STOCKS, THEME_COLORS } from './stocks';
 
 /** JSON inside a script tag. Escaping "<" stops a caption from closing the tag. */
@@ -162,7 +163,7 @@ ${emitThemeToggle(THEME_COLORS)}
       name,
       label: stock ? [stock.maker, stock.name, stock.iso].join(' ') : name,
       maker: stock ? stock.maker + ' ISO ' + stock.iso : '',
-      iso: stock ? stock.iso : (raw.match(/\\d+/) || [''])[0],
+      photo: (stock && stock.photo) || ${JSON.stringify(ROLL_PHOTOS.unlabelled)},
       tone: stock ? stock.tone : SPARE_TONES[spares % SPARE_TONES.length],
       rank: stock ? STOCKS.indexOf(stock) : STOCKS.length,
       number: rolls.length + 1,
@@ -193,12 +194,13 @@ ${emitThemeToggle(THEME_COLORS)}
 
   const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
 
-  function canister(roll) {
-    const holder = el('span');
-    holder.innerHTML = '<svg class="can" viewBox="0 0 100 150" aria-hidden="true"><use href="#can"/><text x="49" y="92"></text></svg>';
-    const svg = holder.firstElementChild;
-    svg.querySelector('text').textContent = roll.iso;
-    return svg;
+  function rollPhoto(roll) {
+    const img = el('img', 'can');
+    img.width = roll.photo.width;
+    img.height = 300;
+    img.src = roll.photo.src;
+    img.alt = '';
+    return img;
   }
 
   function buildRoll(roll) {
@@ -211,14 +213,14 @@ ${emitThemeToggle(THEME_COLORS)}
     const info = el('div', 'roll-info');
     const open = el('button', 'roll-open');
     open.type = 'button';
-    open.innerHTML = ${JSON.stringify(ICON.flip)};
-    open.append('Flip through');
-    open.setAttribute('aria-label', 'Flip through ' + roll.name);
+    open.innerHTML = ${JSON.stringify(ICON.carousel)};
+    open.title = 'Flip through ' + roll.name;
+    open.setAttribute('aria-label', open.title);
     open.addEventListener('click', () => {
       const first = playlistOf(roll)[0];
       launch(first, { roll, focus: open });
     });
-    info.append(canister(roll), (roll.info = el('p')), open);
+    info.append(rollPhoto(roll), (roll.info = el('p')), open);
     head.append(title, info);
     roll.wall = el('div', 'wall');
     section.append(head, roll.wall);
@@ -230,7 +232,7 @@ ${emitThemeToggle(THEME_COLORS)}
     link.dataset.tone = roll.tone;
     link.setAttribute('aria-label', roll.name);
     link.title = roll.name;
-    link.append(canister(roll));
+    link.append(rollPhoto(roll));
     roll.link = link;
   }
 

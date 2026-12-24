@@ -489,6 +489,22 @@ describe('viewer', () => {
   });
 });
 
+describe('film roll photos', () => {
+  it('shows the real roll where there is a photo of it, and an unlabelled one elsewhere', async () => {
+    const g = runGallery(noFetch, {
+      firstPage: list([
+        { id: 'a1', filmStock: 'KODAK GOLD 200' },
+        { id: 'b1', filmStock: 'SOME OTHER 100' },
+      ]),
+    });
+    await settle();
+    const srcs = (selector: string) => g.$$(selector).map((img) => img.getAttribute('src'));
+    const expected = ['/objects/kodak-gold-v1.webp', '/objects/unlabelled-v1.webp'];
+    expect(srcs('.roll-info img')).toEqual(expected);
+    expect(srcs('#dockRolls img')).toEqual(expected);
+  });
+});
+
 describe('film strip', () => {
   const stripIds = (g: ReturnType<typeof runGallery>) =>
     g.$$('#strip img').map((img) => img.dataset.id);

@@ -3,6 +3,7 @@ import { listImages } from '../do/client';
 import { LIST_LIMITS } from '../domain/contract';
 import { SITEMAP_IMAGE_VARIANT, imagePath } from '../domain/imageVariants';
 import { FONTS, FONT_PATH } from '../pages/gallery/fonts';
+import { PHOTOS, PHOTO_PATH } from '../pages/gallery/photos';
 import type { GalleryApp } from '../types';
 
 const faviconHeaders = {
@@ -15,14 +16,18 @@ export const registerSiteMetaRoutes = (app: GalleryApp) => {
 
   app.get('/favicon.ico', (c) => c.redirect('/favicon.svg', 301));
 
-  for (const [name, bytes] of Object.entries(FONTS)) {
-    app.get(FONT_PATH + name, (c) =>
-      c.body(bytes, 200, {
-        'Content-Type': 'font/woff2',
-        'Cache-Control': 'public, max-age=31536000, immutable',
-      }),
-    );
-  }
+  const serveFiles = (path: string, files: Record<string, ArrayBuffer>, type: string) => {
+    for (const [name, bytes] of Object.entries(files)) {
+      app.get(path + name, (c) =>
+        c.body(bytes, 200, {
+          'Content-Type': type,
+          'Cache-Control': 'public, max-age=31536000, immutable',
+        }),
+      );
+    }
+  };
+  serveFiles(FONT_PATH, FONTS, 'font/woff2');
+  serveFiles(PHOTO_PATH, PHOTOS, 'image/webp');
 
   app.get('/robots.txt', (c) =>
     c.text(

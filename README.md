@@ -24,7 +24,7 @@ Just wanted to build something to document and showcase my film photography jour
 
 ## Design
 
-The gallery takes its colours from the film I shoot. `src/pages/gallery/stocks.ts` maps each stock to a paper, an ink and a canister. To add a stock, add a line there. A stock it does not know still gets its own chapter, in a spare palette.
+The gallery takes its colours from the film I shoot. `src/pages/gallery/stocks.ts` maps each stock to a paper, an ink and a photo of the roll. To add a stock, add an entry there. Its photo is optional: put a cut-out, 300 px high, in `src/pages/gallery/photos/`, list it in `index.ts`, and credit it in `LICENSE.md` and the page footer. A stock it does not know still gets its own chapter, in a spare palette.
 
 There is no client framework. Motion uses view transitions and scroll-driven CSS where the browser has them, and the page is complete without them. The type is [Shrikhand](https://fonts.google.com/specimen/Shrikhand) and [Anek Latin](https://fonts.google.com/specimen/Anek+Latin), served by the Worker.
 
@@ -162,6 +162,7 @@ Admin requests other than `GET` and `HEAD` must also send an `Origin` header equ
 | GET    | `/sitemap.xml`               | Public | Sitemap of the gallery page and up to 500 resized images    |
 | GET    | `/robots.txt`                | Public | Robots file pointing at the sitemap                         |
 | GET    | `/fonts/:name`               | Public | The two gallery fonts                                       |
+| GET    | `/objects/:name`             | Public | Photos of the film rolls                                    |
 | GET    | `/favicon.svg`               | Public | Favicon                                                     |
 | GET    | `/favicon.ico`               | Public | Redirects to `/favicon.svg`                                 |
 | GET    | `/<admin>/`                  | Admin  | Dashboard UI                                                |
