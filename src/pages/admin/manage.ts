@@ -54,6 +54,7 @@ export function buildAdminManageScript(): string {
     const deleting = new Set();
     const framesById = {};
     let loadSeq = 0;
+    let loading = false;
     let searchTimer = null;
     let noticeTimer = null;
     let backfillRunning = false;
@@ -115,7 +116,7 @@ export function buildAdminManageScript(): string {
       frame.style.setProperty('--ar', ratio.toFixed(4));
       if (item.placeholder) frame.style.setProperty('--ph', item.placeholder);
       const caption = captionOf(item);
-      frame.setAttribute('aria-label', 'Edit ' + (caption || item.name || 'photo'));
+      frame.setAttribute('aria-label', 'Edit ' + ([caption, item.name].filter(Boolean).join(', ') || 'photo'));
       const shot = el('span', 'manage-thumb');
       const img = el('img');
       img.loading = 'lazy';
@@ -236,11 +237,15 @@ export function buildAdminManageScript(): string {
       e.preventDefault();
       if (!saveBtn.disabled) saveEdit(editing);
     });
-    /* Reports in the editor when it still shows this photo, else at the bottom of the page. */
-    function report(id, text) {
-      if (editing && editing.id === id) editorError.textContent = text;
-      else showNotice(text);
+    /* A failure stays on screen. Once the editor has moved on, it names its photo, and an open editor covers the page notice. */
+    function report(item, text) {
+      if (editing && editing.id === item.id) { editorError.textContent = text; return; }
+      const named = (item.name || captionOf(item) || 'Photo') + ': ' + text;
+      showNotice(named, true);
+      if (editing) editorError.textContent = named;
     }
+    /* A list requested before a change may arrive after it, with the old data. */
+    function reloadIfLoading() { if (loading) loadManagePage(currentCursor); }
 
     function saveEdit(item) {
       const draft = drafts[item.id];
@@ -253,7 +258,7 @@ export function buildAdminManageScript(): string {
       function failed(status) {
         draft.saving = false;
         if (editing && editing.id === item.id) paintEditor();
-        report(item.id, status === 404 ? SAVE_GONE : SAVE_FAILED);
+        report(item, status === 404 ? SAVE_GONE : SAVE_FAILED);
       }
       postJson('${ADMIN_API_PATHS.update}', body).then(({ ok, status, data }) => {
         if (!ok || !data.image) return failed(status);
@@ -262,13 +267,15 @@ export function buildAdminManageScript(): string {
         renderManage();
         if (editing && editing.id === item.id) closeEditor();
         showNotice('Saved');
+        reloadIfLoading();
       }).catch(() => failed(0));
     }
 
     deleteBtn.addEventListener('click', () => { askDelete(true); byId('${ID.editorKeep}').focus(); });
     byId('${ID.editorKeep}').addEventListener('click', () => { askDelete(false); deleteBtn.focus(); });
     confirmBtn.addEventListener('click', () => {
-      const { id } = editing;
+      const item = editing;
+      const { id } = item;
       if (deleting.has(id)) return;
       deleting.add(id);
       editorError.textContent = '';
@@ -276,7 +283,7 @@ export function buildAdminManageScript(): string {
       function failed() {
         deleting.delete(id);
         if (editing && editing.id === id) { askDelete(false); paintEditor(); }
-        report(id, DELETE_FAILED);
+        report(item, DELETE_FAILED);
       }
       postJson('${ADMIN_API_PATHS.delete}', { id }).then(({ ok, status }) => {
         /* 404 means it is already gone, for example when a retry follows a lost response. */
@@ -291,6 +298,7 @@ export function buildAdminManageScript(): string {
           if (neighbour) focusFrame(neighbour.id);
         }
         showNotice('Deleted');
+        reloadIfLoading();
         loadStats();
       }).catch(failed);
     });
@@ -322,6 +330,8 @@ export function buildAdminManageScript(): string {
 
     function loadManagePage(cursorParam) {
       const seq = ++loadSeq;
+      loading = true;
+      currentCursor = cursorParam || null;
       prevPageBtn.disabled = nextPageBtn.disabled = true;
       manageBody.setAttribute('aria-busy', 'true');
       const query = new URLSearchParams({ limit: String(PAGE_SIZE) });
@@ -333,8 +343,8 @@ export function buildAdminManageScript(): string {
         return resp.json();
       }).then((data) => {
         if (seq !== loadSeq) return;
+        loading = false;
         manageItems = data.items || [];
-        currentCursor = cursorParam || null;
         nextCursor = data.cursor || null;
         prevPageBtn.disabled = !prevStack.length;
         nextPageBtn.disabled = !nextCursor;
@@ -343,6 +353,7 @@ export function buildAdminManageScript(): string {
         renderManage();
       }).catch(() => {
         if (seq !== loadSeq) return;
+        loading = false;
         manageBody.removeAttribute('aria-busy');
         manageBody.replaceChildren();
         manageEmpty.hidden = true;
@@ -351,7 +362,7 @@ export function buildAdminManageScript(): string {
         byId('${ID.retryLoad}').onclick = () => loadManagePage(cursorParam);
       });
     }
-    function searchNow() { prevStack = []; loadManagePage(null); }
+    function searchNow() { searchTimer = null; prevStack = []; loadManagePage(null); }
     function turnPage(cursorParam) {
       loadManagePage(cursorParam).then(() => byId('${ID.searchInput}').scrollIntoView({ block: 'start' }));
     }
@@ -438,7 +449,8 @@ export function buildAdminManageScript(): string {
     loadManagePage(null);
     loadStats();
     return {
-      refresh() { loadManagePage(currentCursor); loadStats(); },
+      /* A search about to start loads the new photos itself. */
+      refresh() { if (!searchTimer) loadManagePage(currentCursor); loadStats(); },
     };
   }`;
 }

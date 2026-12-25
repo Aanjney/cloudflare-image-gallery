@@ -10,7 +10,6 @@ const slim = (text: string) =>
   text.replace(/^[ \t]*\/\*[\s\S]*?\*\/[ \t]*\n/gm, '').replace(/^[ \t]+/gm, '');
 
 const STYLES = slim(buildGalleryStyles());
-const BODY = buildGalleryBody();
 
 /** The strip shows three photos on a phone and four on most desktops. */
 const STRIP_PRELOADS = 4;
@@ -60,7 +59,7 @@ ${emitThemeBootstrap(THEME_COLORS)}
 ${STYLES}
 </head>
 <body>
-${BODY}
+${buildGalleryBody()}
 `;
 }
 

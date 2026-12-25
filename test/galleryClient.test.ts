@@ -739,6 +739,34 @@ describe('a page saved from an earlier visit', () => {
     await vi.advanceTimersByTimeAsync(100);
     expect(g.$$('.frame, #strip img')).toHaveLength(0);
     expect(g.$('.message').textContent).toBe('No photos yet.');
+    const controls = g.$$('#shutter, #sheetToggle, .cartridge') as HTMLButtonElement[];
+    expect(controls.map((button) => button.disabled)).toEqual([true, true, true]);
+  });
+
+  it('refills the strip when every photo was replaced', async () => {
+    const g = runGallery(async () => page(photos('b', 3)), { firstPage: old(photos('a', 3)) });
+    await stripIn(g);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(g.frameIds().sort()).toEqual(['b0', 'b1', 'b2']);
+    const onStrip = g.$$('#strip img').map((img) => img.dataset.id);
+    expect(onStrip.length).toBeGreaterThan(2);
+    expect(onStrip.filter((id) => !id?.startsWith('b'))).toEqual([]);
+  });
+
+  it('opens and flips through photos before every roll is laid out', async () => {
+    const g = runGallery(noFetch, {
+      firstPage: list([...photos('a', 1, { width: 100, height: 200 }), ...photos('g', 1, gold)]),
+    });
+    while (!g.$('.frame')) {
+      vi.advanceTimersToNextTimer();
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+    }
+    g.$('.frame').click();
+    g.send(g.viewer(), 'keydown', { key: 'ArrowLeft' });
+    expect(g.viewer().open).toBe(true);
+    expect(g.$$('.roll')).toHaveLength(1);
+    expect(g.viewer().style.getPropertyValue('--ar')).toBe('0.5000');
+    expect(g.$('#carouselCounter').textContent).toBe('02 / 02');
   });
 
   it('keeps its photos without a connection', async () => {

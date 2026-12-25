@@ -3,13 +3,6 @@ export type ThemeColors = { dark: string; light: string };
 const THEME_TOGGLE_ID = 'themeToggle';
 const THEME_KEY = 'theme';
 
-export function themeToggleButton(icons: { dark: string; light: string }): string {
-  return `<button class="theme-toggle" id="${THEME_TOGGLE_ID}" type="button" aria-label="Toggle light/dark mode">
-    <span aria-hidden="true" class="material-symbols-outlined icon-dark">${icons.dark}</span>
-    <span aria-hidden="true" class="material-symbols-outlined icon-light">${icons.light}</span>
-  </button>`;
-}
-
 /**
  * Inline head script that sets data-theme and theme-color before first paint. A stored choice
  * wins, otherwise the system preference. Place it after the theme-color meta.

@@ -283,7 +283,7 @@ describe('admin upload queue', () => {
     expect(queueTiles(h).map((r: any) => [r.name, r.badge])).toEqual([['a.jpg', 'Error']]);
   });
 
-  it('Clear all mid-run keeps the in-flight upload and uploads files added afterwards', async () => {
+  it('Clear all mid-run keeps the in-flight upload, and files added afterwards wait', async () => {
     const h = runAdmin(listOf([]));
     await addFiles(h, ['a.jpg']);
     h.$('#startUpload').click();
@@ -293,9 +293,9 @@ describe('admin upload queue', () => {
     await addFiles(h, ['x.jpg']);
     await finishUploads(h);
 
-    expect(h.uploads.map((u) => u.name)).toEqual(['a.jpg', 'x.jpg']);
-    expect(queueTiles(h)).toEqual([]);
-    expect(h.text('uploadStatus')).toBe('2 photos uploaded');
+    expect(h.uploads.map((u) => u.name)).toEqual(['a.jpg']);
+    expect(queueTiles(h).map((t) => [t.name, t.badge])).toEqual([['x.jpg', 'Queued']]);
+    expect(h.text('uploadStatus')).toBe('1 photo uploaded');
   });
 
   it('ignores a second Upload click while a run is in progress', async () => {
@@ -315,32 +315,53 @@ describe('admin upload queue', () => {
     expect(start.disabled).toBe(true);
   });
 
-  it('counts files added mid-run in the progress total', async () => {
-    const h = runAdmin(listOf([]));
-    await addFiles(h, ['a.jpg']);
-    h.$('#startUpload').click();
-    await settle();
-    await addFiles(h, ['b.jpg']);
-    await h.uploads[0].respond(200, { ok: true, image: { id: 'id-a' } });
-
-    expect(h.text('uploadCount')).toBe('1 / 2');
-  });
-
-  it('leaves the uploading file out of later edits, so no typed metadata is dropped', async () => {
+  it('holds photos added during a run, without the details of that run', async () => {
     const h = runAdmin(listOf([]));
     await addFiles(h, ['a.jpg', 'b.jpg']);
+    h.type(queueField(h, 'location'), 'Delhi');
     h.$('#startUpload').click();
     await settle();
+    await addFiles(h, ['c.jpg']);
+    expect(h.text('uploadCount')).toBe('0 / 2');
+    expect(h.text('queueTarget')).toBe('1 photo for the next upload');
+    expect(queueField(h, 'location').value).toBe('');
+
+    h.type(queueField(h, 'location'), 'Lis');
+    await finishUploads(h);
+    expect(h.uploads.map((u) => u.fields.get('location'))).toEqual(['DELHI', 'DELHI']);
+    expect(queueField(h, 'location').value).toBe('Lis');
 
     h.type(queueField(h, 'location'), 'Lisbon');
-    expect(queueTiles(h).map((t) => t.tile.querySelector('.tile-caption').textContent)).toEqual([
-      '',
-      'Lisbon',
+    h.$('#startUpload').click();
+    await settle();
+    expect(h.uploads[2].fields.get('location')).toBe('LISBON');
+  });
+
+  it('gives the details to photos that are still being read', async () => {
+    const h = runAdmin(listOf([]));
+    const picker = h.$('#filePicker');
+    picker.files = ['a.jpg', 'b.jpg', 'c.jpg'].map((name) => ({ name, type: 'image/jpeg' }));
+    h.fire(picker, 'change');
+    await settle();
+    expect(h.text('queueTarget')).toBe('All 3 photos');
+    h.type(queueField(h, 'location'), 'Delhi');
+    queueTiles(h)[0].pick.click();
+    expect(h.text('startUpload')).toBe('Upload all 3');
+    h.type(queueField(h, 'location'), 'Udupi');
+    h.$('#startUpload').click();
+    await settle();
+    expect(h.uploads).toHaveLength(0);
+
+    for (let i = 0; i < 3; i++) {
+      Object.assign(h.createdImages[i], { naturalWidth: 800, naturalHeight: 600 }).onload();
+      await settle();
+    }
+    await finishUploads(h);
+    expect(h.uploads.map((u) => [u.fields.get('location'), u.fields.get('width')])).toEqual([
+      ['UDUPI', '800'],
+      ['DELHI', '800'],
+      ['DELHI', '800'],
     ]);
-    await h.uploads[0].respond(200, { ok: true, image: { id: 'id-a' } });
-    await h.clock.advance(0);
-    expect(h.uploads[0].fields.get('location')).toBeUndefined();
-    expect(h.uploads[1].fields.get('location')).toBe('LISBON');
   });
 
   it('makes the fields read-only once every photo is on its way', async () => {
@@ -435,11 +456,13 @@ describe('admin upload queue', () => {
   it('takes photos dropped anywhere on the page', async () => {
     const h = runAdmin(listOf([]));
     const files = [{ name: 'a.jpg', type: 'image/jpeg' }];
-    h.fire(h.document.body, 'drop', { dataTransfer: { files } });
+    h.fire(h.document.body, 'drop', { dataTransfer: { files, types: ['Files'] } });
     await settle();
     h.createdImages[0].onload();
     await settle();
     expect(queueTiles(h).map((t) => t.name)).toEqual(['a.jpg']);
+    const text = { dataTransfer: { files: [], types: ['text/plain'] } };
+    expect(h.fire(h.$('#searchInput'), 'drop', text)).toBe(true);
   });
 
   it('reloads the archive after a run, so new photos show up', async () => {
@@ -506,9 +529,10 @@ describe('admin upload queue', () => {
 
   it('keeps focus and the typed text in a field while an upload finishes', async () => {
     const h = runAdmin(listOf([]));
-    await addFiles(h, ['a.jpg', 'b.jpg', 'c.jpg']);
+    await addFiles(h, ['a.jpg']);
     h.$('#startUpload').click();
     await settle();
+    await addFiles(h, ['b.jpg']);
 
     const location = queueField(h, 'location');
     location.focus();
@@ -854,6 +878,61 @@ describe('admin archive', () => {
     frame(h, 'A').click();
     expect(editorField(h, 'location').value).toBe('Delhi');
     expect(h.$('#editorSave').disabled).toBe(false);
+  });
+
+  it('names the photo when its save fails behind another open editor, and keeps the message', async () => {
+    const save = deferred<unknown>();
+    const h = runAdmin((url) => (url.includes('/update') ? save.promise : listOf(PHOTOS)(url)));
+    await settle();
+    frame(h, 'A').click();
+    h.$('#editorSave').click();
+    h.$('#editorClose').click();
+    frame(h, 'B').click();
+    save.resolve(reply(400, {}));
+    await settle();
+    expect(h.text('editorError')).toContain('a.jpg: Couldn’t save');
+    h.$('#editorClose').click();
+    await h.clock.advance(60_000);
+    expect(h.text('notice')).toContain('a.jpg: Couldn’t save');
+  });
+
+  it('reloads a list that was requested before a save, since it may hold the old details', async () => {
+    let slow: ReturnType<typeof deferred<unknown>> | null = null;
+    const lists: string[] = [];
+    const h = runAdmin((url) => {
+      if (url.includes('/update'))
+        return reply(200, { ok: true, image: { ...PHOTOS[0], location: 'FAROE' } });
+      if (!url.startsWith('/api/images')) return listOf(PHOTOS)(url);
+      lists.push(url);
+      return slow && lists.length === 2 ? slow.promise : listOf(PHOTOS)(url);
+    });
+    await settle();
+    slow = deferred<unknown>();
+    h.type(h.$('#searchInput'), 'x');
+    await h.clock.advance(200);
+    frame(h, 'A').click();
+    h.$('#editorSave').click();
+    await settle();
+    expect(lists).toHaveLength(3);
+  });
+
+  it('reloads the page being turned to when an upload ends in between', async () => {
+    const pages: string[] = [];
+    let held: ReturnType<typeof deferred<unknown>> | null = null;
+    const h = runAdmin((url) => {
+      if (!url.startsWith('/api/images')) return listOf([])(url);
+      pages.push(new URL(url, 'https://example.com').searchParams.get('cursor') ?? 'first');
+      if (pages.length === 2) return (held = deferred<unknown>()).promise;
+      return reply(200, { items: PHOTOS, cursor: 'second' });
+    });
+    await settle();
+    await addFiles(h, ['a.jpg']);
+    h.$('#startUpload').click();
+    await settle();
+    h.$('#nextPage').click();
+    await finishUploads(h);
+    expect(held).not.toBeNull();
+    expect(pages).toEqual(['first', 'second', 'second']);
   });
 
   it('opens the editor with one click after its photo left and came back', async () => {

@@ -21,7 +21,7 @@ async function refresh() {
   if (!response.ok || response.redirected) return;
   const html = await response.text();
   /* A cut off page, or one sent without photos, must not replace a good one. */
-  if (!html.trimEnd().endsWith('</html>') || html.includes('const FIRST_PAGE = null;')) return;
+  if (!html.trimEnd().endsWith('</html>') || !html.includes('const FIRST_PAGE = {')) return;
   const headers = new Headers(response.headers);
   headers.delete('content-encoding');
   headers.delete('content-length');

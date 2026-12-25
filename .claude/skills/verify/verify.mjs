@@ -402,6 +402,9 @@ async function checkSize(browser, size) {
       `[...document.querySelectorAll('.frame img')].every(i => i.complete && i.naturalWidth > 0)`,
       'all images to load',
     );
+    // Workers have no clock while a script loads, so a year worked out then reads 1970.
+    const legal = await page.evaluate(`document.querySelector('.end-legal').textContent`);
+    assert(legal.includes(String(new Date().getFullYear())), `footer says ${legal}`);
     assert(await page.evaluate(NO_OVERFLOW), 'page scrolls sideways');
     await page.shot('gallery');
     return `${total} photos loaded`;

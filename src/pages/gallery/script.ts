@@ -10,6 +10,7 @@ import {
   emitBrowserByIdHelper,
   emitBrowserFetchHelper,
   emitBrowserPageWalker,
+  emitBrowserTitleCase,
   wrapClientIife,
 } from '../shared/script';
 import { emitThemeToggle } from '../shared/theme';
@@ -21,8 +22,15 @@ import { SPARE_TONES, STOCKS, THEME_COLORS } from './stocks';
 /** The first page of photos and when the index listed them, in epoch milliseconds. */
 export type ListedPage = ListResponse & { listedAt: number };
 
-/** JSON inside a script tag. Escaping "<" stops a caption from closing the tag. */
-const inlineJson = (value: unknown) => JSON.stringify(value).replaceAll('<', '\\u003c');
+/**
+ * JSON inside a script tag. Escaping "<" stops a caption from closing the tag. The two line
+ * separators count as line starts, where the page builder strips comments and indentation.
+ */
+const inlineJson = (value: unknown) =>
+  JSON.stringify(value)
+    .replaceAll('<', '\\u003c')
+    .replaceAll('\u2028', '\\u2028')
+    .replaceAll('\u2029', '\\u2029');
 
 /** Only what the page shows, because it ships inside the HTML. */
 const toBrowserPage = ({ items, cursor, listedAt }: ListedPage) => ({
@@ -52,6 +60,7 @@ export function buildGalleryScript(
 ${buildBrowserImageUrlHelper()}
 ${emitBrowserFetchHelper()}
 ${emitBrowserPageWalker()}
+${emitBrowserTitleCase()}
 ${emitThemeToggle(THEME_COLORS)}
 
   const FIRST_PAGE = ${inlineJson(firstPage && toBrowserPage(firstPage))};
@@ -124,12 +133,6 @@ ${emitThemeToggle(THEME_COLORS)}
     return node;
   }
 
-  /* Stored captions are mostly capitals, which the display face can't carry. Mixed case and names like HP5 are left alone. */
-  function titleCase(text) {
-    if (text !== text.toUpperCase() && text !== text.toLowerCase()) return text;
-    return text.replace(/\\S+/g, (word) =>
-      /\\d/.test(word) ? word.toUpperCase() : word.toLowerCase().replace(/(^|[(-])\\S/g, (ch) => ch.toUpperCase()));
-  }
   const sizesFor = (cssWidth) => Math.ceil(cssWidth / densityCut) + 'px';
   function setSources(img, id, sizes) {
     img.sizes = sizes;
@@ -272,7 +275,6 @@ ${emitThemeToggle(THEME_COLORS)}
     cap.append(el('span', '', item.place), el('span', '', item.year));
     frame.append(shot, cap);
     frames.set(item.id, { frame, shot, img });
-    return frame;
   }
 
   /* Inserts what is missing and leaves nodes in place. Reinserting one would drop its focus and replay its animation. */
@@ -290,7 +292,7 @@ ${emitThemeToggle(THEME_COLORS)}
       if (i) await new Promise((resolve) => setTimeout(resolve));
       const roll = rolls[i];
       if (!roll.section) buildRoll(roll);
-      fill(roll.wall, playlistOf(roll).map((item) => (frames.get(item.id) || { frame: buildFrame(item) }).frame));
+      fill(roll.wall, playlistOf(roll).map((item) => frames.get(item.id).frame));
       fill(grid, rolls.slice(0, i + 1).map((r) => r.section));
     }
     fill(dockRolls, rolls.map((roll) => roll.link));
@@ -329,6 +331,8 @@ ${emitThemeToggle(THEME_COLORS)}
   }, true);
 
   function showOnStrip(img) {
+    /* Every photo it knew was deleted or edited. */
+    if (!reel.items.length) { reel.items = shuffle(order.slice()); reel.next = 0; }
     const item = reel.items[reel.next++ % reel.items.length];
     /* Later pages join the queue on the next lap. */
     if (reel.next % reel.items.length === 0) { reel.items = shuffle(order.slice()); reel.next = 0; }
@@ -480,6 +484,8 @@ const saved = isSavedPage ? remembered() : [];
     const page = shuffle(items.filter((item) => !known.has(item.id) && known.add(item.id)));
     if (!page.length) return;
     addItems(page);
+    /* The controls use every photo in the order, so all frames exist before layOut lets a tap in. */
+    page.forEach(buildFrame);
     stripSettled = stripSettled || fillStrip();
     runFilm();
     await layOut();
@@ -525,6 +531,7 @@ const saved = isSavedPage ? remembered() : [];
   async function update(items) {
     if (carousel.open) await new Promise((resolve) => carousel.addEventListener('close', resolve, { once: true }));
     const current = new Map(items.map((item) => [item.id, item]));
+    const focusedId = grid.contains(document.activeElement) && document.activeElement.dataset.id;
     order.filter((item) => !isUnchanged(item, current.get(item.id))).forEach(removeItem);
     await addPage(items);
     if (!order.length) {
@@ -532,8 +539,10 @@ const saved = isSavedPage ? remembered() : [];
       reel.advance = null;
       reel.step = 0;
       strip.replaceChildren();
+      shutter.disabled = sheetToggle.disabled = cartridge.disabled = true;
       return;
     }
+    if (frames.has(focusedId)) frames.get(focusedId).frame.focus({ preventScroll: true });
     [...strip.children].forEach((img) => { if (!frames.has(img.dataset.id)) showOnStrip(img); });
   }
 
@@ -644,8 +653,6 @@ const saved = isSavedPage ? remembered() : [];
   }
 
   function launch(item, from) {
-    /* The strip runs a moment before every frame is in place. */
-    if (!frames.has(item.id)) return;
     swap(from.node, cImg, () => {
       hideLoupe();
       opener = { id: item.id, ...from };

@@ -37,7 +37,6 @@ export function buildAdminUploadScript(): string {
     /* Photos the details below apply to. None means all. */
     const picked = new Set();
     let uploading = false;
-    let queueGeneration = 0;
     let reading = Promise.resolve();
     let uploadDone = 0;
     let uploadErrors = 0;
@@ -45,8 +44,9 @@ export function buildAdminUploadScript(): string {
 
     const isError = (item) => item.status === 'Error';
     const isPending = (item) => item.status === 'Queued' || item.status === 'Uploading';
-    /* buildUploadForm reads the fields when the upload starts, and Done photos leave at the end of the run. */
-    const isLocked = (item) => item.status === 'Uploading' || item.status === 'Done';
+    /* Pressing Upload settles the details of the photos in the queue. A change halfway could store half a word. */
+    const isLocked = (item) => item.inRun;
+    const withoutRun = (items) => items.filter((item) => !isLocked(item));
     const targets = () => (picked.size ? queue.filter((item) => picked.has(item)) : queue);
     function revokePreview(item) { if (item.preview) URL.revokeObjectURL(item.preview); }
     function setStatus(text, kind) {
@@ -67,8 +67,7 @@ export function buildAdminUploadScript(): string {
     }
 
     const details = detailsForm(byId('${ID.queueFields}'), (name, value) => {
-      targets().forEach((item) => {
-        if (isLocked(item)) return;
+      withoutRun(targets()).forEach((item) => {
         item[name] = value;
         updateTile(item);
       });
@@ -87,13 +86,11 @@ export function buildAdminUploadScript(): string {
     function buildTile(item) {
       const tile = el('div', 'queue-item');
       tile.dataset.name = item.file.name;
-      tile.style.setProperty('--ar', item.width && item.height ? (item.width / item.height).toFixed(4) : '1.5');
       const film = el('div', 'tile-film');
       const pick = el('button', 'pick');
       pick.type = 'button';
       pick.title = item.file.name;
       const img = el('img');
-      img.src = item.preview || '';
       img.alt = item.file.name;
       pick.append(img, el('span', 'status-badge'));
       pick.addEventListener('click', () => {
@@ -122,6 +119,9 @@ export function buildAdminUploadScript(): string {
       const { tile } = item;
       const stock = stockOf(item.filmStock);
       tile.dataset.status = item.status;
+      tile.style.setProperty('--ar', item.width && item.height ? (item.width / item.height).toFixed(4) : '1.5');
+      const img = tile.querySelector('.pick img');
+      if (item.preview && img.getAttribute('src') !== item.preview) img.src = item.preview;
       tile.querySelector('.pick').setAttribute('aria-pressed', String(picked.has(item)));
       const badge = tile.querySelector('.status-badge');
       badge.hidden = item.status === 'Queued';
@@ -147,13 +147,14 @@ export function buildAdminUploadScript(): string {
       queueList.classList.toggle('picking', picked.size > 0);
       queuePanel.hidden = !queue.length;
       startUploadBtn.disabled = uploading || !queue.length;
-      startUploadBtn.textContent = uploading ? 'Uploading…' : '${LABEL.upload}';
+      startUploadBtn.textContent = uploading ? 'Uploading…' : '${LABEL.upload}' + (picked.size ? ' all ' + queue.length : '');
       selectAllBtn.hidden = !picked.size;
+      const shown = targets();
+      const open = withoutRun(shown);
       queueTarget.textContent = picked.size
         ? photoCount(picked.size) + ' picked'
+        : uploading && open.length ? photoCount(open.length) + ' for the next upload'
         : queue.length > 1 ? 'All ' + queue.length + ' photos' : '1 photo';
-      const shown = targets();
-      const open = shown.filter((item) => !isLocked(item));
       details.show(commonValues(open.length ? open : shown), !open.length);
     }
 
@@ -202,22 +203,23 @@ export function buildAdminUploadScript(): string {
         setStatus('');
         uploadProgress.hidden = true;
       }
-      const generation = queueGeneration;
-      /* One at a time, so only one full scan is decoded at once. Each shows up as soon as it is read. */
-      valid.forEach((file) => {
-        reading = reading.then(() => {
-          if (generation !== queueGeneration) return;
-          return readPhoto(file).then((photo) => {
-            if (generation !== queueGeneration) return revokePreview(photo);
-            const item = Object.assign(photo, { file, uploadId: newUploadId(), status: 'Queued', message: '' });
-            /* A photo added later gets what the whole roll already shares. */
-            const shared = commonValues(queue);
-            FIELDS.forEach(({ name }) => { item[name] = shared[name] || ''; });
-            queue.push(item);
-            if (uploading) updateProgress();
-            renderQueue();
-          });
-        });
+      /* Photos added later get what the waiting ones already share. */
+      const shared = commonValues(withoutRun(queue));
+      const added = valid.map((file) => {
+        const item = { file, uploadId: newUploadId(), status: 'Queued', message: '', inRun: false };
+        FIELDS.forEach(({ name }) => { item[name] = shared[name] || ''; });
+        return item;
+      });
+      queue.push(...added);
+      renderQueue();
+      /* One at a time, so only one full scan is decoded at once. */
+      added.forEach((item) => {
+        reading = reading.then(() => queue.includes(item) && readPhoto(item.file).then((photo) => {
+          if (!queue.includes(item)) return revokePreview(photo);
+          Object.assign(item, photo);
+          updateTile(item);
+        }));
+        item.ready = reading;
       });
     }
 
@@ -229,7 +231,7 @@ export function buildAdminUploadScript(): string {
     }
 
     function updateProgress() {
-      const total = uploadDone + queue.filter(isPending).length;
+      const total = uploadDone + queue.filter((item) => item.inRun && isPending(item)).length;
       const current = queue.find((q) => q.status === 'Uploading');
       uploadProgress.hidden = false;
       uploadFill.style.transform = 'scaleX(' + (total > 0 ? (uploadDone + uploadFraction) / total : 0) + ')';
@@ -291,6 +293,7 @@ export function buildAdminUploadScript(): string {
 
     function failUpload(item, message) {
       item.status = 'Error';
+      item.inRun = false;
       item.message = message;
       uploadErrors++;
     }
@@ -315,11 +318,12 @@ export function buildAdminUploadScript(): string {
     }
 
     function uploadNext() {
-      const item = queue.find((q) => q.status === 'Queued');
+      const item = queue.find((q) => q.inRun && q.status === 'Queued');
       if (!item) { finishRun(); return; }
       item.status = 'Uploading';
       renderQueue();
-      sendUpload(item).then((res) => {
+      /* The size and colour go with the photo, so it has to be read first. */
+      item.ready.then(() => sendUpload(item)).then((res) => {
         if (res.status >= 200 && res.status < 300 && res.data.ok) item.status = 'Done';
         else failUpload(item, uploadErrorMessage(res.status, res.data));
       }, () => {
@@ -334,15 +338,19 @@ export function buildAdminUploadScript(): string {
 
     /* The whole page takes a drop. A photo dropped beside a small target would open in place of the page. */
     let dragLeft = 0;
+    /* Text dragged into a field is the browser's business. */
+    const hasFiles = (e) => !!e.dataTransfer && [...e.dataTransfer.types].includes('Files');
     document.addEventListener('dragover', (e) => {
+      if (!hasFiles(e)) return;
       e.preventDefault();
       clearTimeout(dragLeft);
       document.body.classList.add('dragging');
       dragLeft = setTimeout(() => document.body.classList.remove('dragging'), 150);
     });
     document.addEventListener('drop', (e) => {
+      if (!hasFiles(e)) return;
       e.preventDefault();
-      if (e.dataTransfer && e.dataTransfer.files.length) addFiles(e.dataTransfer.files);
+      addFiles(e.dataTransfer.files);
     });
     addPhotos.addEventListener('click', () => filePicker.click());
     filePicker.addEventListener('change', () => {
@@ -356,7 +364,6 @@ export function buildAdminUploadScript(): string {
       queueTarget.focus({ preventScroll: true });
     });
     clearQueueBtn.addEventListener('click', () => {
-      queueGeneration++;
       queue = queue.filter((q) => {
         if (q.status === 'Uploading') return true;
         revokePreview(q);
@@ -372,6 +379,7 @@ export function buildAdminUploadScript(): string {
       if (uploading) return;
       queue.forEach((q) => { if (isError(q)) { q.status = 'Queued'; q.message = ''; } });
       if (!queue.some((q) => q.status === 'Queued')) return;
+      queue.forEach((q) => { q.inRun = true; });
       uploading = true;
       uploadDone = 0;
       uploadErrors = 0;
