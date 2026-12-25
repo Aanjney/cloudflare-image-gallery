@@ -1,9 +1,10 @@
+import { NEGOTIATED_VARY } from '../app/mediaResponse';
 import { FAVICON_SVG } from '../favicon';
 import { listImages } from '../do/client';
 import { LIST_LIMITS } from '../domain/contract';
-import { SITEMAP_IMAGE_VARIANT, imagePath } from '../domain/imageVariants';
+import { SITEMAP_IMAGE_VARIANT, formatPref, imagePath } from '../domain/imageVariants';
 import { FONTS, FONT_PATH } from '../pages/gallery/fonts';
-import { CREDITS, CREDITS_PATH, PHOTOS, PHOTO_PATH } from '../pages/gallery/photos';
+import { CREDITS, CREDITS_PATH, PHOTOS, PHOTOS_AVIF, PHOTO_PATH } from '../pages/gallery/photos';
 import type { GalleryApp } from '../types';
 
 const faviconHeaders = {
@@ -16,18 +17,22 @@ export const registerSiteMetaRoutes = (app: GalleryApp) => {
 
   app.get('/favicon.ico', (c) => c.redirect('/favicon.svg', 301));
 
-  const serveFiles = (path: string, files: Record<string, ArrayBuffer>, type: string) => {
-    for (const [name, bytes] of Object.entries(files)) {
-      app.get(path + name, (c) =>
-        c.body(bytes, 200, {
-          'Content-Type': type,
-          'Cache-Control': 'public, max-age=31536000, immutable',
-        }),
-      );
-    }
-  };
-  serveFiles(FONT_PATH, FONTS, 'font/woff2');
-  serveFiles(PHOTO_PATH, PHOTOS, 'image/webp');
+  const IMMUTABLE = 'public, max-age=31536000, immutable';
+  for (const [name, bytes] of Object.entries(FONTS)) {
+    app.get(FONT_PATH + name, (c) =>
+      c.body(bytes, 200, { 'Content-Type': 'font/woff2', 'Cache-Control': IMMUTABLE }),
+    );
+  }
+  for (const name of Object.keys(PHOTOS) as (keyof typeof PHOTOS)[]) {
+    app.get(PHOTO_PATH + name, (c) => {
+      const avif = formatPref(c.req.header('accept')) === 'avif';
+      return c.body(avif ? PHOTOS_AVIF[name] : PHOTOS[name], 200, {
+        'Content-Type': avif ? 'image/avif' : 'image/webp',
+        'Cache-Control': IMMUTABLE,
+        Vary: NEGOTIATED_VARY,
+      });
+    });
+  }
 
   app.get(CREDITS_PATH, (c) =>
     c.text(CREDITS, 200, { 'Content-Type': 'text/plain; charset=utf-8' }),

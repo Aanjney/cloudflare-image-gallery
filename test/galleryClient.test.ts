@@ -101,6 +101,7 @@ function runGallery(
     addEventListener: (type: string, listener: () => void) => (windowEvents[type] = listener),
     scrollY: 0,
     scrollBy,
+    requestAnimationFrame: (run: () => void) => setTimeout(run),
     document,
     localStorage: window.localStorage,
     fetch: fetchMock,
@@ -126,6 +127,7 @@ function runGallery(
     (target as { dispatchEvent: (e: unknown) => void }).dispatchEvent(event);
   };
   return {
+    html,
     $,
     $$,
     fetchMock,
@@ -160,7 +162,8 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
 });
-const settle = () => vi.advanceTimersByTimeAsync(0);
+/** Long enough for the first paint and one task per roll. */
+const settle = () => vi.advanceTimersByTimeAsync(20);
 const noFetch = () => Promise.reject(new Error('unexpected request'));
 
 describe('gallery loader', () => {
@@ -359,22 +362,37 @@ describe('image loading', () => {
     expect(g.gridImgs().every((img) => img.src.includes('/img/'))).toBe(true);
   });
 
+  it('shows the photos the page preloads, at the size it preloads, where the strip starts', async () => {
+    const firstPage = list(photos('a', 12));
+    const g = runGallery(noFetch, { firstPage });
+    const links = [...g.html.matchAll(/<link rel="preload" as="image"[^>]*>/g)].map(([tag]) => ({
+      srcset: tag.match(/imagesrcset="([^"]+)"/)![1].replaceAll('&amp;', '&'),
+      sizes: tag.match(/imagesizes="([^"]+)"/)![1],
+    }));
+    expect(links).toHaveLength(4);
+    await settle();
+    const strip = (g.$$('#strip img') as HTMLImageElement[]).slice(2, 6);
+    expect(strip.map(({ srcset, sizes }) => ({ srcset, sizes }))).toEqual(
+      links.slice(0, strip.length),
+    );
+  });
+
   it('stops holding back the frames when a strip image stalls', async () => {
     const g = runGallery(noFetch, { firstPage: list(photos('a', 3)) });
-    await vi.advanceTimersByTimeAsync(2500);
+    await vi.advanceTimersByTimeAsync(2600);
     expect(g.gridImgs().every((img) => img.src.includes('/img/'))).toBe(true);
   });
 
   const frameSizes = async (opts: Parameters<typeof runGallery>[1]) => {
     const g = runGallery(noFetch, { firstPage: list(photos('a', 1)), ...opts });
-    await vi.advanceTimersByTimeAsync(2500);
+    await vi.advanceTimersByTimeAsync(2600);
     return g.gridImgs()[0].sizes;
   };
 
-  it('describes the measured width, capped at 2x density, or 1x on a slow link', async () => {
+  it('describes the measured width, capped at 2x density, 1.75x on very dense phones, or 1x on a slow link', async () => {
     expect(await frameSizes({ devicePixelRatio: 1 })).toBe('300px');
     expect(await frameSizes({ devicePixelRatio: 2 })).toBe('300px');
-    expect(await frameSizes({ devicePixelRatio: 3 })).toBe('200px');
+    expect(await frameSizes({ devicePixelRatio: 3 })).toBe('175px');
     expect(await frameSizes({ devicePixelRatio: 3, connection: { saveData: true } })).toBe('100px');
     expect(await frameSizes({ devicePixelRatio: 2, connection: { effectiveType: '2g' } })).toBe(
       '150px',

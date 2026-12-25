@@ -1,5 +1,5 @@
 import { RESET_CSS } from '../shared/styles';
-import { FONT_CSS } from './fonts';
+import { FONT_CSS, TITLE_FONT_CSS } from './fonts';
 import { TONE_CSS } from './stocks';
 
 /** Film perforations, as a background that repeats along x. */
@@ -8,6 +8,7 @@ const HOLE_ROW = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/s
 export function buildGalleryStyles(): string {
   return `<style>
 ${FONT_CSS}
+${TITLE_FONT_CSS}
 ${RESET_CSS}
 ${TONE_CSS}
 :root{
@@ -32,13 +33,15 @@ img,svg{display:block}
 .plate-nav button,.carousel-close{outline-color:var(--ink)}
 .dock a,.dock button,.mail a,.mail button{outline-color:var(--edge)}
 main:focus{outline:0}
+/* Until the photos arrive, this keeps the camera at the end far enough away that browsers don't fetch it. */
+main[aria-busy=true]{min-height:400vh}
 .icon{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .skip-link{position:absolute;top:-10rem;left:1rem;z-index:20;padding:.7rem 1rem;background:#000;color:#fff}
 .skip-link:focus{top:1rem}
 
 .hero{position:relative;min-height:100vh;min-height:100svh;display:flex;flex-direction:column;overflow:hidden;padding-top:env(safe-area-inset-top)}
 h1,h2,.plate-place{font-family:var(--display);font-weight:400;letter-spacing:-.015em}
-h1{font-size:min(11.7vw,34svh);line-height:.86;white-space:nowrap;padding:clamp(1.5rem,4svh,3rem) var(--pad) 0;margin:auto 0}
+h1{font-family:'Shrikhand Title',var(--display);font-size:min(11.7vw,34svh);line-height:.86;white-space:nowrap;padding:clamp(1.5rem,4svh,3rem) var(--pad) 0;margin:auto 0}
 h1 .tall{display:none}
 .reel{--frame:clamp(150px,min(21vw,33svh),330px);position:relative;margin:clamp(1.5rem,4svh,3rem) 0 clamp(96px,13svh,124px);height:calc(var(--frame) + 52px)}
 /* Two frames wait off the left edge, so a new photo has time to load before it is pulled into view. */

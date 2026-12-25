@@ -12,7 +12,7 @@ import {
   wrapClientIife,
 } from '../shared/script';
 import { emitThemeToggle } from '../shared/theme';
-import { CLS, CONTACT_EMAIL, ICON, ID } from './markup';
+import { CLS, CONTACT_EMAIL, ICON, ID, STRIP_SIZES } from './markup';
 import { ROLL_PHOTOS } from './photos';
 import { SPARE_TONES, STOCKS, THEME_COLORS } from './stocks';
 
@@ -37,7 +37,11 @@ const toBrowserPage = ({ items, cursor }: ListResponse) => ({
   ),
 });
 
-export function buildGalleryScript(firstPage: ListResponse | null = null): string {
+/** `stripIds` are the photos the page preloads, in the order the strip shows them. */
+export function buildGalleryScript(
+  firstPage: ListResponse | null = null,
+  stripIds: string[] = [],
+): string {
   return wrapClientIife(`${emitBrowserByIdHelper()}
 ${buildBrowserImageUrlHelper()}
 ${emitBrowserFetchHelper()}
@@ -45,13 +49,13 @@ ${emitBrowserPageWalker()}
 ${emitThemeToggle(THEME_COLORS)}
 
   const FIRST_PAGE = ${inlineJson(firstPage && toBrowserPage(firstPage))};
+  const STRIP_IDS = ${inlineJson(stripIds)};
   const STOCKS = ${JSON.stringify(STOCKS)};
   const SPARE_TONES = ${JSON.stringify(SPARE_TONES)};
   const DEFAULT_VARIANT = ${JSON.stringify(GALLERY_GRID_DEFAULT_VARIANT)};
   const VARIANTS = ${JSON.stringify(GALLERY_GRID_VARIANTS)};
   const CONTACT_EMAIL = ${JSON.stringify(CONTACT_EMAIL)};
-  /* The strip never stops moving, so it takes smaller images than the frames. */
-  const STRIP_SOFTNESS = 1.4;
+  const STRIP_SIZES = ${JSON.stringify(STRIP_SIZES)};
   const STRIP_SPEED = 38;
   /* Scrolling pulls the film faster, up to this many times. */
   const STRIP_MAX_RATE = 10;
@@ -88,8 +92,10 @@ ${emitThemeToggle(THEME_COLORS)}
 
   const connection = navigator.connection || {};
   const isSlowLink = !!connection.saveData || /2g/.test(connection.effectiveType || '');
-  /* Frames load at most 2x density, or 1x on a slow link. A 3x phone would fetch about 3 times the bytes for little visible gain. */
-  const densityCut = Math.max(1, devicePixelRatio / (isSlowLink ? 1 : 2));
+  /* Frames load at most 2x density, or 1x on a slow link. A 3x phone would fetch about 3 times the bytes for little visible gain,
+     and its pixels are so small that 1.75x looks the same as 2x, which often needs the next larger image. */
+  const maxDensity = isSlowLink ? 1 : devicePixelRatio > 2.5 ? 1.75 : 2;
+  const densityCut = Math.max(1, devicePixelRatio / maxDensity);
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
   /* Rolls in page order. Each holds its places, and each place its photos. */
@@ -113,8 +119,9 @@ ${emitThemeToggle(THEME_COLORS)}
     return text.replace(/\\S+/g, (word) =>
       /\\d/.test(word) ? word.toUpperCase() : word.toLowerCase().replace(/(^|[(-])\\S/g, (ch) => ch.toUpperCase()));
   }
-  function setSources(img, id, cssWidth) {
-    img.sizes = Math.ceil(cssWidth / densityCut) + 'px';
+  const sizesFor = (cssWidth) => Math.ceil(cssWidth / densityCut) + 'px';
+  function setSources(img, id, sizes) {
+    img.sizes = sizes;
     img.srcset = VARIANTS.map((v) => imageUrl(id, v) + ' ' + v.width + 'w').join(', ');
     img.src = imageUrl(id, DEFAULT_VARIANT);
   }
@@ -195,6 +202,7 @@ ${emitThemeToggle(THEME_COLORS)}
 
   function rollPhoto(roll) {
     const img = el('img', 'can');
+    img.loading = 'lazy';
     img.width = roll.photo.width;
     img.height = 300;
     img.src = roll.photo.src;
@@ -264,13 +272,17 @@ ${emitThemeToggle(THEME_COLORS)}
     });
   }
 
-  function layOut() {
-    fill(grid, rolls.map((roll) => {
+  /* One roll per task, so taps and scrolling get their turn on slow phones. */
+  async function layOut() {
+    for (let i = 0; i < rolls.length; i++) {
+      if (i) await new Promise((resolve) => setTimeout(resolve));
+      const roll = rolls[i];
       if (!roll.section) buildRoll(roll);
       fill(roll.wall, playlistOf(roll).map((item) => (frames.get(item.id) || { frame: buildFrame(item) }).frame));
-      return roll.section;
-    }));
+      fill(grid, rolls.slice(0, i + 1).map((r) => r.section));
+    }
     fill(dockRolls, rolls.map((roll) => roll.link));
+    grid.removeAttribute('aria-busy');
     shutter.disabled = sheetToggle.disabled = cartridge.disabled = false;
   }
 
@@ -278,7 +290,7 @@ ${emitThemeToggle(THEME_COLORS)}
   function loadFrames(items) {
     items
       .map((item) => [frames.get(item.id).img, item.id, frames.get(item.id).shot.getBoundingClientRect().width])
-      .forEach(([img, id, width]) => setSources(img, id, width));
+      .forEach(([img, id, width]) => setSources(img, id, sizesFor(width)));
   }
 
   /* ---- The film strip ---- */
@@ -294,11 +306,15 @@ ${emitThemeToggle(THEME_COLORS)}
     img.removeAttribute('srcset');
     img.removeAttribute('src');
     img.style.background = item.placeholder || '';
-    setSources(img, item.id, reel.width / STRIP_SOFTNESS);
+    setSources(img, item.id, STRIP_SIZES);
   }
 
   function fillStrip() {
-    if (!reel.items.length) reel.items = shuffle(order.slice());
+    if (!reel.items.length) {
+      /* The first two places wait in the canister. The preloaded photos go right behind them, where they show. */
+      const rest = shuffle(order.filter((item) => !STRIP_IDS.includes(item.id)));
+      reel.items = rest.splice(0, 2).concat(STRIP_IDS.map((id) => order.find((item) => item.id === id)).filter(Boolean), rest);
+    }
     strip.replaceChildren(el('img'));
     reel.width = strip.firstChild.getBoundingClientRect().width;
     reel.step = Math.ceil((reel.width + 8) / PERFORATION) * PERFORATION;
@@ -427,24 +443,29 @@ ${emitThemeToggle(THEME_COLORS)}
     const known = new Set();
     let failed = false;
     let stripSettled = null;
-    return forEachImagePage(${JSON.stringify(GALLERY_FIRST_PAGE_PATH)}, (items) => {
+    let work = Promise.resolve();
+    async function addPage(items) {
       /* Pages can overlap when photos are added or deleted between requests. */
       const page = shuffle(items.filter((item) => !known.has(item.id) && known.add(item.id)));
       if (!page.length) return;
       addItems(page);
-      layOut();
+      stripSettled = stripSettled || fillStrip();
+      runFilm();
+      await layOut();
       page.forEach((item) => {
         const { frame } = frames.get(item.id);
         seen.observe(frame);
         middle.observe(frame);
       });
-      stripSettled = stripSettled || fillStrip();
       stripSettled.then(() => loadFrames(page));
-      runFilm();
       if (!prints) nearEnd.observe(end);
       if (carousel.open) showDetails();
-    }, () => { failed = true; }, undefined, FIRST_PAGE).then(() => {
+    }
+    return forEachImagePage(${JSON.stringify(GALLERY_FIRST_PAGE_PATH)}, (items) => {
+      work = work.then(() => addPage(items));
+    }, () => { failed = true; }, undefined, FIRST_PAGE).then(() => work).then(() => {
       if (order.length) return;
+      grid.removeAttribute('aria-busy');
       grid.append(el('p', 'message', failed ? "Photos didn't load. Refresh the page to try again." : 'No photos yet.'));
     });
   }
@@ -534,6 +555,8 @@ ${emitThemeToggle(THEME_COLORS)}
   }
 
   function launch(item, from) {
+    /* The strip runs a moment before every frame is in place. */
+    if (!frames.has(item.id)) return;
     swap(from.node, cImg, () => {
       hideLoupe();
       opener = { id: item.id, ...from };
@@ -648,7 +671,7 @@ ${emitThemeToggle(THEME_COLORS)}
     if (loupeId !== frame.dataset.id) {
       loupeId = frame.dataset.id;
       loupeImg.style.background = 'url("' + img.currentSrc + '") 0 0/100% 100%';
-      setSources(loupeImg, loupeId, width);
+      setSources(loupeImg, loupeId, sizesFor(width));
       loupeImg.style.width = width + 'px';
       loupeImg.style.height = box.height * LOUPE_ZOOM + 'px';
     }
@@ -690,7 +713,7 @@ ${emitThemeToggle(THEME_COLORS)}
     shot.append(img);
     print.append(shot, el('b', '', [item.place, item.year].filter(Boolean).join(', ') || item.roll.name));
     print.addEventListener('click', () => launch(item, { node: shot, focus: print }));
-    setSources(img, item.id, item.ratio < 1 ? 170 : 236);
+    setSources(img, item.id, sizesFor(item.ratio < 1 ? 170 : 236));
     return print;
   }
 
@@ -783,5 +806,10 @@ ${emitThemeToggle(THEME_COLORS)}
     }).catch(() => { prompt('Copy email:', CONTACT_EMAIL); });
   });
 
-  start();`);
+  /* The title paints before the photos are laid out. A hidden tab gets no frames, so a timer backs it up. */
+  let started = false;
+  const begin = () => { if (!started) { started = true; start(); } };
+  if (!FIRST_PAGE) begin();
+  requestAnimationFrame(() => setTimeout(begin));
+  setTimeout(begin, 250);`);
 }

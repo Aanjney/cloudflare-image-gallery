@@ -52,6 +52,15 @@ export const ICON = {
 };
 
 /** A Canon Prima Super 130, the camera behind the photos. The lens and flash light up over the photo. */
+/**
+ * How wide the strip shows a photo, over 1.4. The strip never stops moving, so softer images do.
+ * It follows --frame in the .reel rules. Phones always get the smallest image.
+ */
+export const STRIP_SIZES =
+  '(max-width: 640px) 80px, (max-aspect-ratio: 4/5) clamp(140px, 27vh, 364px), clamp(160px, min(22.5vw, 35.4vh), 354px)';
+
+/** The canister is as wide as 58% of its height, which the .cartridge and .reel rules set. */
+const CARTRIDGE_SIZES = '(max-width: 640px) 97px, (max-aspect-ratio: 4/5) 230px, 280px';
 const CAMERA = `<img src="${photoUrl('camera-in-hands-v1.webp')}" width="1240" height="649" loading="lazy" alt="" /><span class="cam-lens"></span><span class="cam-flash"></span>`;
 
 export function buildGalleryBody(): string {
@@ -63,13 +72,13 @@ export function buildGalleryBody(): string {
     <div class="strip" id="${ID.strip}" aria-hidden="true"></div>
     <div class="developer" aria-hidden="true"></div>
     <button type="button" class="cartridge" id="${ID.cartridge}" disabled aria-label="Pause the film">
-      <img src="${photoUrl('kodak-gold-large-v1.webp')}" width="466" height="800" alt="" />
+      <img srcset="${photoUrl('kodak-gold-medium-v1.webp')} 291w, ${photoUrl('kodak-gold-large-v1.webp')} 466w" sizes="${CARTRIDGE_SIZES}" src="${photoUrl('kodak-gold-large-v1.webp')}" width="466" height="800" alt="" />
       <svg class="film-toggle" viewBox="0 0 48 48" aria-hidden="true"><path class="film-pause" d="M17 15h5v18h-5zM26 15h5v18h-5z"/><path class="film-play" d="M19 14l15 10-15 10z"/></svg>
     </button>
   </div>
 </header>
 
-<main id="${ID.grid}" tabindex="-1"></main>
+<main id="${ID.grid}" tabindex="-1" aria-busy="true"></main>
 
 <div class="loupe" id="${ID.loupe}" aria-hidden="true"><img alt="" /></div>
 

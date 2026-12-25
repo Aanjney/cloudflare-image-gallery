@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
+import { PHOTOS, PHOTO_PATH } from '../src/pages/gallery/photos';
 import app from '../src/index';
 import type { ImageMeta } from '../src/domain/imageMeta';
 import type { Env } from '../src/types';
@@ -260,9 +261,9 @@ describe('HTTP caching', () => {
   });
 
   describe('fonts', () => {
-    it('serves every preloaded font as immutable woff2', async () => {
+    it('serves every font of the page as immutable woff2', async () => {
       const html = await (await get('/')).text();
-      const urls = [...html.matchAll(/href="([^"]+)" as="font"/g)].map((m) => m[1]);
+      const urls = [...html.matchAll(/url\((\/fonts\/[^)]+)\)/g)].map((m) => m[1]);
       expect(urls).toHaveLength(2);
       for (const url of urls) {
         const resp = await get(url);
@@ -280,6 +281,18 @@ describe('HTTP caching', () => {
       expect(resp.headers.get('Content-Type')).toBe('image/webp');
       expect(directives(resp).get('immutable')).toBe(true);
       expect(new TextDecoder().decode((await resp.arrayBuffer()).slice(8, 12))).toBe('WEBP');
+    });
+
+    it('serves every photo as a smaller AVIF to browsers that accept it', async () => {
+      for (const name of Object.keys(PHOTOS)) {
+        const webp = await get(PHOTO_PATH + name);
+        const avif = await get(PHOTO_PATH + name, { accept: 'image/avif,image/webp,*/*' });
+        expect(avif.headers.get('Content-Type')).toBe('image/avif');
+        expect(avif.headers.get('Vary')).toBe('Accept');
+        const bytes = await avif.arrayBuffer();
+        expect(new TextDecoder().decode(bytes.slice(4, 12))).toBe('ftypavif');
+        expect(bytes.byteLength).toBeLessThan((await webp.arrayBuffer()).byteLength);
+      }
     });
   });
 
