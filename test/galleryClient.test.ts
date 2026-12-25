@@ -4,7 +4,7 @@ import { buildAdminHTML } from '../src/pages/admin';
 import { buildGalleryHTML } from '../src/pages/gallery';
 import { emitBrowserFetchHelper, emitBrowserPageWalker } from '../src/pages/shared/script';
 import { emitThemeBootstrap } from '../src/pages/shared/theme';
-import type { ListResponse } from '../src/types';
+import type { ListedPage } from '../src/pages/gallery/script';
 
 type Photo = { id: string; filmStock?: string; location?: string; year?: string } & Record<
   string,
@@ -14,8 +14,8 @@ type Photo = { id: string; filmStock?: string; location?: string; year?: string 
 const photos = (prefix: string, n: number, fields: Partial<Photo> = {}): Photo[] =>
   Array.from({ length: n }, (_, i) => ({ id: prefix + i, width: 3, height: 2, ...fields }));
 
-const list = (items: Photo[], cursor: string | null = null) =>
-  ({ items, cursor }) as unknown as ListResponse;
+const list = (items: Photo[], cursor: string | null = null, listedAt = Date.now()) =>
+  ({ items, cursor, listedAt }) as unknown as ListedPage;
 
 const page = (items: Photo[], cursor: string | null = null) =>
   new Response(JSON.stringify({ items, cursor }), { status: 200 });
@@ -26,11 +26,16 @@ const SCREEN = { width: 1000, height: 800 };
 function runGallery(
   fetchImpl: (url: string, init?: RequestInit) => Promise<Response>,
   opts: {
-    firstPage?: ListResponse;
+    firstPage?: ListedPage;
     writeText?: () => Promise<void>;
     prompt?: (...args: unknown[]) => void;
     devicePixelRatio?: number;
     connection?: { saveData?: boolean; effectiveType?: string };
+    serviceWorker?: object;
+    /** The page comes from the service worker, which drops the image preloads. */
+    saved?: boolean;
+    /** What an earlier visit left in localStorage. */
+    storage?: Record<string, string>;
     /** Runs view transition updates after a tick, as browsers do. Otherwise motion is off. */
     transitions?: boolean;
     motion?: boolean;
@@ -41,7 +46,7 @@ function runGallery(
   const html = buildGalleryHTML('https://example.com/', opts.firstPage ?? null);
   const body = html.slice(html.indexOf('<body>') + 6, html.lastIndexOf('<script>'));
   document.head.innerHTML = '<meta name="theme-color">';
-  document.body.innerHTML = body;
+  document.body.innerHTML = opts.saved ? body.replace(/<link[^>]*>/g, '') : body;
   const proto = window.HTMLElement.prototype as unknown as { getBoundingClientRect: () => object };
   let boxWidth = 300;
   proto.getBoundingClientRect = () => {
@@ -55,6 +60,10 @@ function runGallery(
         return { ready: done, finished: done.then(() => {}) };
       },
     });
+  }
+
+  for (const [key, value] of Object.entries(opts.storage ?? {})) {
+    window.localStorage.setItem(key, value);
   }
 
   const preloads: { decoded: () => void; srcset: string }[] = [];
@@ -101,6 +110,7 @@ function runGallery(
     addEventListener: (type: string, listener: () => void) => (windowEvents[type] = listener),
     scrollY: 0,
     scrollBy,
+    requestAnimationFrame: (run: () => void) => setTimeout(run),
     document,
     localStorage: window.localStorage,
     fetch: fetchMock,
@@ -108,6 +118,7 @@ function runGallery(
     navigator: {
       clipboard: { writeText: opts.writeText ?? (() => Promise.resolve()) },
       connection: opts.connection,
+      serviceWorker: opts.serviceWorker,
     },
     matchMedia: () => ({ matches: !(opts.transitions || opts.motion) }),
     IntersectionObserver: Observer,
@@ -126,6 +137,7 @@ function runGallery(
     (target as { dispatchEvent: (e: unknown) => void }).dispatchEvent(event);
   };
   return {
+    html,
     $,
     $$,
     fetchMock,
@@ -146,6 +158,9 @@ function runGallery(
     send,
     frameIds: () => $$('.frame').map((f) => f.dataset.id),
     gridImgs: () => $$('.frame img') as HTMLImageElement[],
+    /** Runs what waits for the window's load event. */
+    windowLoaded: () => windowEvents.load?.(),
+    storage: window.localStorage,
     settleStrip: () => $$('#strip img').forEach((img) => send(img, 'load')),
     key: (key: string) => send(document, 'keydown', { key }),
     counter: () => $('#carouselCounter').textContent,
@@ -160,7 +175,8 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
 });
-const settle = () => vi.advanceTimersByTimeAsync(0);
+/** Long enough for the first paint and one task per roll. */
+const settle = () => vi.advanceTimersByTimeAsync(20);
 const noFetch = () => Promise.reject(new Error('unexpected request'));
 
 describe('gallery loader', () => {
@@ -359,22 +375,51 @@ describe('image loading', () => {
     expect(g.gridImgs().every((img) => img.src.includes('/img/'))).toBe(true);
   });
 
+  it('shows the photos the page preloads, at the size it preloads, where the strip starts', async () => {
+    const firstPage = list(photos('a', 12));
+    const g = runGallery(noFetch, { firstPage });
+    const links = [...g.html.matchAll(/<link rel="preload" as="image"[^>]*>/g)].map(([tag]) => ({
+      srcset: tag.match(/imagesrcset="([^"]+)"/)![1].replaceAll('&amp;', '&'),
+      sizes: tag.match(/imagesizes="([^"]+)"/)![1],
+    }));
+    expect(links).toHaveLength(4);
+    await settle();
+    const strip = (g.$$('#strip img') as HTMLImageElement[]).slice(2, 6);
+    expect(strip.map(({ srcset, sizes }) => ({ srcset, sizes }))).toEqual(
+      links.slice(0, strip.length),
+    );
+  });
+
+  it('starts the full photo when a frame is pressed, and drops it when the press becomes a scroll', async () => {
+    const g = runGallery(noFetch, { firstPage: list(photos('a', 3)) });
+    await settle();
+    const press = { isPrimary: true, pointerType: 'touch' };
+    g.send(g.$('.frame'), 'pointerdown', press);
+    expect(g.preloads).toHaveLength(1);
+    expect(g.preloads[0].srcset).toContain('/img/');
+
+    g.send(g.$('.frame'), 'pointercancel');
+    expect(g.preloads[0].srcset).toBe('');
+    g.send(g.$('.frame'), 'pointerdown', press);
+    expect(g.preloads).toHaveLength(2);
+  });
+
   it('stops holding back the frames when a strip image stalls', async () => {
     const g = runGallery(noFetch, { firstPage: list(photos('a', 3)) });
-    await vi.advanceTimersByTimeAsync(2500);
+    await vi.advanceTimersByTimeAsync(2600);
     expect(g.gridImgs().every((img) => img.src.includes('/img/'))).toBe(true);
   });
 
   const frameSizes = async (opts: Parameters<typeof runGallery>[1]) => {
     const g = runGallery(noFetch, { firstPage: list(photos('a', 1)), ...opts });
-    await vi.advanceTimersByTimeAsync(2500);
+    await vi.advanceTimersByTimeAsync(2600);
     return g.gridImgs()[0].sizes;
   };
 
-  it('describes the measured width, capped at 2x density, or 1x on a slow link', async () => {
+  it('describes the measured width, capped at 2x density, 1.75x on very dense phones, or 1x on a slow link', async () => {
     expect(await frameSizes({ devicePixelRatio: 1 })).toBe('300px');
     expect(await frameSizes({ devicePixelRatio: 2 })).toBe('300px');
-    expect(await frameSizes({ devicePixelRatio: 3 })).toBe('200px');
+    expect(await frameSizes({ devicePixelRatio: 3 })).toBe('175px');
     expect(await frameSizes({ devicePixelRatio: 3, connection: { saveData: true } })).toBe('100px');
     expect(await frameSizes({ devicePixelRatio: 2, connection: { effectiveType: '2g' } })).toBe(
       '150px',
@@ -628,6 +673,146 @@ describe('camera', () => {
     expect(left()).toBe('36');
     await press();
     expect(left()).toBe('35');
+  });
+});
+
+describe('a page saved from an earlier visit', () => {
+  const HOUR = 3_600_000;
+  const old = (items: Photo[]) => list(items, null, Date.now() - HOUR);
+  /** The page asks for the list once the strip has its images. */
+  const stripIn = async (g: ReturnType<typeof runGallery>) => {
+    await settle();
+    g.settleStrip();
+    await settle();
+  };
+  const gold = { filmStock: 'Kodak Gold 200' };
+
+  it('shows its photos at once, then matches the current list', async () => {
+    let answer!: (response: Response) => void;
+    const g = runGallery(() => new Promise<Response>((resolve) => (answer = resolve)), {
+      firstPage: old([...photos('a', 3), ...photos('g', 1, gold)]),
+    });
+    await settle();
+    expect(g.frameIds().sort()).toEqual(['a0', 'a1', 'a2', 'g0']);
+    expect(g.fetchMock).not.toHaveBeenCalled();
+    await stripIn(g);
+    expect(g.fetchMock.mock.calls.map(([url]) => url)).toEqual(['/api/images?limit=200']);
+
+    answer(page([...photos('a', 2), { id: 'new' }]));
+    await vi.runOnlyPendingTimersAsync();
+    expect(g.frameIds().sort()).toEqual(['a0', 'a1', 'new']);
+    expect(g.$$('.roll')).toHaveLength(1);
+    expect(g.$$('#dockRolls a')).toHaveLength(1);
+    const onStrip = g.$$('#strip img').map((img) => img.dataset.id);
+    expect(onStrip).not.toContain('a2');
+    expect(onStrip).not.toContain('g0');
+  });
+
+  it('moves a photo whose details changed', async () => {
+    const [a0, a1] = photos('a', 2);
+    const g = runGallery(async () => page([a0, { ...a1, ...gold }]), { firstPage: old([a0, a1]) });
+    await stripIn(g);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(g.$$('.frame')).toHaveLength(2);
+    expect(g.$$('.roll h2').map((h) => h.textContent)).toContain('Gold');
+  });
+
+  it('waits for an open viewer before it removes a photo', async () => {
+    let answer!: (response: Response) => void;
+    const g = runGallery(() => new Promise<Response>((resolve) => (answer = resolve)), {
+      firstPage: old(photos('a', 3)),
+    });
+    await stripIn(g);
+    g.$('.frame').click();
+    answer(page(photos('a', 1)));
+    await vi.advanceTimersByTimeAsync(100);
+    expect(g.$$('.frame')).toHaveLength(3);
+    g.viewer().open = false;
+    g.send(g.viewer(), 'close');
+    await vi.advanceTimersByTimeAsync(100);
+    expect(g.frameIds()).toEqual(['a0']);
+  });
+
+  it('says so when every photo is gone', async () => {
+    const g = runGallery(async () => page([]), { firstPage: old(photos('a', 2)) });
+    await stripIn(g);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(g.$$('.frame, #strip img')).toHaveLength(0);
+    expect(g.$('.message').textContent).toBe('No photos yet.');
+    const controls = g.$$('#shutter, #sheetToggle, .cartridge') as HTMLButtonElement[];
+    expect(controls.map((button) => button.disabled)).toEqual([true, true, true]);
+  });
+
+  it('refills the strip when every photo was replaced', async () => {
+    const g = runGallery(async () => page(photos('b', 3)), { firstPage: old(photos('a', 3)) });
+    await stripIn(g);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(g.frameIds().sort()).toEqual(['b0', 'b1', 'b2']);
+    const onStrip = g.$$('#strip img').map((img) => img.dataset.id);
+    expect(onStrip.length).toBeGreaterThan(2);
+    expect(onStrip.filter((id) => !id?.startsWith('b'))).toEqual([]);
+  });
+
+  it('opens and flips through photos before every roll is laid out', async () => {
+    const g = runGallery(noFetch, {
+      firstPage: list([...photos('a', 1, { width: 100, height: 200 }), ...photos('g', 1, gold)]),
+    });
+    while (!g.$('.frame')) {
+      vi.advanceTimersToNextTimer();
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+    }
+    g.$('.frame').click();
+    g.send(g.viewer(), 'keydown', { key: 'ArrowLeft' });
+    expect(g.viewer().open).toBe(true);
+    expect(g.$$('.roll')).toHaveLength(1);
+    expect(g.viewer().style.getPropertyValue('--ar')).toBe('0.5000');
+    expect(g.$('#carouselCounter').textContent).toBe('02 / 02');
+  });
+
+  it('keeps its photos without a connection', async () => {
+    const g = runGallery(noFetch, { firstPage: old(photos('a', 3)) });
+    await vi.runOnlyPendingTimersAsync();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(g.$$('.frame')).toHaveLength(3);
+    expect(g.$('.message')).toBeNull();
+  });
+
+  it('starts the strip with the photos it showed last', async () => {
+    const firstPage = old(photos('a', 12));
+    const g = runGallery(noFetch, {
+      firstPage,
+      saved: true,
+      storage: { strip: '["a7","gone","a3"]' },
+    });
+    await settle();
+    expect(
+      g
+        .$$('#strip img')
+        .map((img) => img.dataset.id)
+        .slice(2, 4),
+    ).toEqual(['a7', 'a3']);
+    g.send(g.$$('#strip img')[3], 'load');
+    expect(JSON.parse(g.storage.getItem('strip')!).slice(0, 2)).toEqual(['a3', 'a7']);
+  });
+});
+
+describe('service worker', () => {
+  const visit = async (connection?: { saveData?: boolean; effectiveType?: string }) => {
+    const register = vi.fn(async () => {});
+    const g = runGallery(noFetch, {
+      firstPage: list(photos('a', 1)),
+      connection,
+      serviceWorker: { register },
+    });
+    g.windowLoaded();
+    await vi.advanceTimersByTimeAsync(5000);
+    return register;
+  };
+
+  it('is registered after the page has loaded, but not when data is scarce', async () => {
+    expect(await visit()).toHaveBeenCalledWith('/sw.js');
+    expect(await visit({ saveData: true })).not.toHaveBeenCalled();
+    expect(await visit({ effectiveType: '2g' })).not.toHaveBeenCalled();
   });
 });
 

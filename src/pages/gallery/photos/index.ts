@@ -1,12 +1,22 @@
 // Wrangler bundles *.bin as binary modules by default, like the fonts.
 import colorplus from './kodak-colorplus-v1.webp.bin';
-import agentShadow from './agent-shadow-v2.webp.bin';
-import camera from './camera-in-hands-v1.webp.bin';
-import gold from './kodak-gold-v1.webp.bin';
-import goldLarge from './kodak-gold-large-v1.webp.bin';
-import panchrome from './panchrome-250d-v1.webp.bin';
+import colorplusAvif from './kodak-colorplus-v1.avif.bin';
 import ultramax from './kodak-ultramax-v1.webp.bin';
+import ultramaxAvif from './kodak-ultramax-v1.avif.bin';
+import gold from './kodak-gold-v1.webp.bin';
+import goldAvif from './kodak-gold-v1.avif.bin';
+import goldMedium from './kodak-gold-medium-v1.webp.bin';
+import goldMediumAvif from './kodak-gold-medium-v1.avif.bin';
+import goldLarge from './kodak-gold-large-v1.webp.bin';
+import goldLargeAvif from './kodak-gold-large-v1.avif.bin';
 import unlabelled from './unlabelled-v1.webp.bin';
+import unlabelledAvif from './unlabelled-v1.avif.bin';
+import agentShadow from './agent-shadow-v2.webp.bin';
+import agentShadowAvif from './agent-shadow-v2.avif.bin';
+import panchrome from './panchrome-250d-v1.webp.bin';
+import panchromeAvif from './panchrome-250d-v1.avif.bin';
+import camera from './camera-in-hands-v1.webp.bin';
+import cameraAvif from './camera-in-hands-v1.avif.bin';
 
 export const PHOTO_PATH = '/objects/';
 
@@ -15,12 +25,26 @@ export const PHOTOS = {
   'kodak-colorplus-v1.webp': colorplus,
   'kodak-ultramax-v1.webp': ultramax,
   'kodak-gold-v1.webp': gold,
+  'kodak-gold-medium-v1.webp': goldMedium,
   'kodak-gold-large-v1.webp': goldLarge,
   'unlabelled-v1.webp': unlabelled,
   'agent-shadow-v2.webp': agentShadow,
   'panchrome-250d-v1.webp': panchrome,
   'camera-in-hands-v1.webp': camera,
 } as const;
+
+/** The same photos at about half the size, sent under the same names to browsers that accept AVIF. */
+export const PHOTOS_AVIF: Record<keyof typeof PHOTOS, ArrayBuffer> = {
+  'kodak-colorplus-v1.webp': colorplusAvif,
+  'kodak-ultramax-v1.webp': ultramaxAvif,
+  'kodak-gold-v1.webp': goldAvif,
+  'kodak-gold-medium-v1.webp': goldMediumAvif,
+  'kodak-gold-large-v1.webp': goldLargeAvif,
+  'unlabelled-v1.webp': unlabelledAvif,
+  'agent-shadow-v2.webp': agentShadowAvif,
+  'panchrome-250d-v1.webp': panchromeAvif,
+  'camera-in-hands-v1.webp': cameraAvif,
+};
 
 export const photoUrl = (name: keyof typeof PHOTOS) => PHOTO_PATH + name;
 

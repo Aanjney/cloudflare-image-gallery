@@ -78,3 +78,12 @@ export function emitBrowserPageWalker(): string {
     return load(firstUrl, firstPage);
   }`;
 }
+
+/** `titleCase(text)`. Stored captions are capitals, which the display face can't carry. Mixed case and names like HP5 stay. */
+export function emitBrowserTitleCase(): string {
+  return `  function titleCase(text) {
+    if (text !== text.toUpperCase() && text !== text.toLowerCase()) return text;
+    return text.replace(/\\S+/g, (word) =>
+      /\\d/.test(word) ? word.toUpperCase() : word.toLowerCase().replace(/(^|[(-])\\S/g, (ch) => ch.toUpperCase()));
+  }`;
+}

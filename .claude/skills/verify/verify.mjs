@@ -402,6 +402,9 @@ async function checkSize(browser, size) {
       `[...document.querySelectorAll('.frame img')].every(i => i.complete && i.naturalWidth > 0)`,
       'all images to load',
     );
+    // Workers have no clock while a script loads, so a year worked out then reads 1970.
+    const legal = await page.evaluate(`document.querySelector('.end-legal').textContent`);
+    assert(legal.includes(String(new Date().getFullYear())), `footer says ${legal}`);
     assert(await page.evaluate(NO_OVERFLOW), 'page scrolls sideways');
     await page.shot('gallery');
     return `${total} photos loaded`;
@@ -518,9 +521,10 @@ async function checkSize(browser, size) {
       selector: '#filePicker',
     });
     await page.send('DOM.setFileInputFiles', { nodeId, files: [file] });
-    await page.waitFor(`document.querySelector('.queue-item')`, 'queue row');
+    await page.waitFor(`document.querySelector('.queue-item')`, 'queued photo');
+    await page.press('#queueFields .cans button');
     await page.evaluate(`(() => {
-      const input = document.querySelector('.queue-item input[data-field="location"]');
+      const input = document.querySelector('#queueFields [data-field="location"]');
       input.value = '${location}';
       input.dispatchEvent(new Event('input'));
     })()`);
@@ -531,36 +535,77 @@ async function checkSize(browser, size) {
       `document.getElementById('uploadStatus').textContent === '1 photo uploaded'`,
       'upload to finish',
     );
+    await page.waitFor(
+      `document.querySelector('.roll .manage-title').textContent.toUpperCase() === '${location}'`,
+      'the new photo at the top of the archive',
+    );
     assert((await page.evaluate(COUNT)) === before + 1, 'photo count did not go up by one');
   });
 
+  const found = `(() => {
+    const titles = [...document.querySelectorAll('.manage-title')];
+    return titles.length === 1 && titles[0].textContent.toUpperCase();
+  })()`;
   await check(name('admin manage'), async () => {
-    const drawer = await page.evaluate(
-      `getComputedStyle(document.querySelector('.sidebar')).visibility === 'hidden'`,
-    );
-    if (drawer) {
-      await page.press('#mobileToggle');
-      await page.waitFor(
-        `document.querySelector('.sidebar').getBoundingClientRect().left === 0`,
-        'sidebar to open',
-      );
-    }
-    await page.press('[data-tab="tab-manage"]');
     await page.evaluate(`(() => {
       const s = document.getElementById('searchInput');
       s.value = '${location}';
       s.dispatchEvent(new Event('input'));
     })()`);
+    await page.waitFor(`${found} === '${location}'`, 'the uploaded photo in search results');
     await page.waitFor(
-      `(() => { const t = [...document.querySelectorAll('.manage-title')];
-        return t.length === 1 && t[0].textContent.includes('${location}'); })()`,
-      'the uploaded photo in search results',
+      `/^\\d+ photos/.test(document.getElementById('stats').textContent)`,
+      'stats',
     );
-    await page.waitFor(`/^\\d+$/.test(document.getElementById('statTotal').textContent)`, 'stats');
     await page.waitFor(`document.querySelector('.manage-thumb img').naturalWidth > 0`, 'thumbnail');
     assert(await page.evaluate(NO_OVERFLOW), 'page scrolls sideways');
     await page.shot('admin-manage');
-    return `${drawer ? 'drawer menu, ' : ''}search found the upload`;
+    return 'search found the upload';
+  });
+
+  await check(name('admin edit'), async () => {
+    const editorOpen = `document.getElementById('editor').open`;
+    await page.press('.manage-frame');
+    await page.waitFor(editorOpen, 'editor to open');
+    assert(await page.evaluate(NO_OVERFLOW), 'page scrolls sideways');
+    await page.shot('admin-edit', false);
+    await page.evaluate(`(() => {
+      const input = document.querySelector('#editorFields [data-field="year"]');
+      input.value = '2025';
+      input.dispatchEvent(new Event('input'));
+    })()`);
+    await page.press('#editorSave');
+    await page.waitFor(`!${editorOpen} && ${found} === '${location}, 2025'`, 'the saved year');
+    await page.press('.manage-frame');
+    await page.press('#editorDelete');
+    await page.press('#editorKeep');
+    await page.press('#editorClose');
+    await page.waitFor(`!${editorOpen}`, 'editor to close');
+    return 'saved, and Keep it deleted nothing';
+  });
+
+  await check(name('saved page'), async () => {
+    await page.goto('/');
+    const saved = `caches.open('gallery-page-v1').then(c => c.match('/')).then(r => !!r)`;
+    await page.waitFor(saved, 'the service worker to save the page', 12000);
+    // Pretend the page was saved before the upload above.
+    await page.evaluate(`caches.open('gallery-page-v1').then(async (cache) => {
+      const saved = await cache.match('/');
+      const html = (await saved.text()).replace(/const FIRST_PAGE = (.*);/, (_, json) => {
+        const list = JSON.parse(json);
+        list.items = list.items.filter((item) => item.location !== '${location}');
+        return 'const FIRST_PAGE = ' + JSON.stringify(list) + ';';
+      });
+      await cache.put('/', new Response(html, { headers: saved.headers }));
+    })`);
+    await page.goto('/');
+    assert(
+      (await page.evaluate(`performance.getEntriesByType('navigation')[0].workerStart`)) > 0,
+      'the service worker did not answer',
+    );
+    const total = await page.evaluate(COUNT);
+    await page.waitFor(`document.querySelectorAll('.frame').length === ${total}`, `${total} tiles`);
+    return 'the older page caught up with the upload';
   });
 
   await check(name('console'), async () => {

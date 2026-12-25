@@ -15,7 +15,7 @@ Just wanted to build something to document and showcase my film photography jour
 - Viewer that grows out of the photo you picked, with swipe, arrow keys and `Image.decode()`-based preloading
 - Light and darkroom themes with shared preference across pages
 - All motion is off when the system asks for reduced motion
-- Admin dashboard with drag-and-drop upload, progress tracking, search, inline metadata editing, and stats
+- Admin page in the same look: drop a roll of photos, tap its film, and set the details for all of them or a few at once. Below it, every photo by roll, with search and editing
 - AVIF/WebP/JPEG negotiation from the `Accept` header
 - Responsive `srcset` with several width breakpoints
 - Requested widths and qualities on `/img` snap to a fixed allowed set, so random values can't create endless variants
@@ -28,7 +28,7 @@ The gallery takes its colours from the film I shoot. `src/pages/gallery/stocks.t
 
 There is no client framework. Motion uses view transitions and scroll-driven CSS where the browser has them, and the page is complete without them. The type is [Shrikhand](https://fonts.google.com/specimen/Shrikhand) and [Anek Latin](https://fonts.google.com/specimen/Anek+Latin), served by the Worker.
 
-The first version was inspired by [objective.framer.website/people](https://objective.framer.website/people), and the admin pages still look like it. Vibe coded most of the UI with Claude, lol, and spent way too long battling random CSS properties and HTML structure.
+The first version was inspired by [objective.framer.website/people](https://objective.framer.website/people). Vibe coded most of the UI with Claude, lol, and spent way too long battling random CSS properties and HTML structure.
 
 | Screen  | Preview                        |
 | ------- | ------------------------------ |
@@ -116,7 +116,7 @@ ACCESS_TEAM_DOMAIN = "your-team"
 ACCESS_AUD = "your-access-application-aud-tag"
 ```
 
-`ADMIN_PATH` is where the admin dashboard lives. It defaults to `/_admin`. Pick something non-obvious, and cover the same path in your Cloudflare Access application (`yourdomain.com/your-secret-admin-path/*`).
+`ADMIN_PATH` is where the admin page lives. It defaults to `/_admin`. Pick something non-obvious, and cover the same path in your Cloudflare Access application (`yourdomain.com/your-secret-admin-path/*`).
 
 `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` are required. Without them every admin route returns 401. `ACCESS_TEAM_DOMAIN` accepts `your-team`, `your-team.cloudflareaccess.com` or a full `https://` URL. `ACCESS_AUD` is the AUD tag of your Access application, under Zero Trust > Access > Applications > your app > Overview.
 
@@ -139,7 +139,7 @@ npm run format       # Format with Prettier
 
 ## Admin authentication
 
-Cloudflare Access protects the admin dashboard. Configure an Access application that covers `yourdomain.com/<your-admin-path>/*`.
+Cloudflare Access protects the admin page. Configure an Access application that covers `yourdomain.com/<your-admin-path>/*`.
 
 The Worker does not trust Access headers on their own. On every admin route it reads the `Cf-Access-Jwt-Assertion` header and checks the JWT itself:
 
@@ -164,9 +164,10 @@ Admin requests other than `GET` and `HEAD` must also send an `Origin` header equ
 | GET    | `/fonts/:name`               | Public | The two gallery fonts                                       |
 | GET    | `/objects/:name`             | Public | Photos of the film rolls and the camera                     |
 | GET    | `/credits`                   | Public | Photo credits                                               |
+| GET    | `/sw.js`                     | Public | Service worker that saves the gallery page                  |
 | GET    | `/favicon.svg`               | Public | Favicon                                                     |
 | GET    | `/favicon.ico`               | Public | Redirects to `/favicon.svg`                                 |
-| GET    | `/<admin>/`                  | Admin  | Dashboard UI                                                |
+| GET    | `/<admin>/`                  | Admin  | Admin page                                                  |
 | GET    | `/<admin>/ping`              | Admin  | Auth check                                                  |
 | GET    | `/<admin>/api/stats`         | Admin  | Image count, total bytes, average size, latest upload       |
 | POST   | `/<admin>/api/upload`        | Admin  | Upload one image as multipart form data                     |
@@ -191,18 +192,21 @@ If the index is down, the admin stats, update, upload and list calls answer 503 
 
 - Images from `/media/:id` and `/img/:id` are sent with `max-age` of 1 year and `s-maxage` of 1 hour. Image URLs never change bytes.
 - The first request for a size resizes the photo and saves the result in the same R2 bucket under `variants/`. Later edge misses read that small file, so they skip the resize and don't wait for the index. Requests without `w` are not saved. A delete removes every saved size.
-- The gallery's first list page, `/api/images?limit=200`, is cached for 60 s at the edge and 30 s in the browser. Other list pages are not edge-cached, and search results are `private, no-store`.
-- The gallery page streams. Its title and styles go out first, then the first list page inside the HTML, from the same edge entry. If the index takes over 4 s or fails, the page's script requests the list instead.
-- Fonts are `immutable` for a year. Give a changed font a new file name.
+- The gallery's first list page, `/api/images?limit=200`, is answered from the edge for 60 s and from the browser for 30 s. Other list pages are not edge-cached, and search results are `private, no-store`.
+- The gallery page streams. Its title and styles go out first, then the first list page inside the HTML. If the index takes over 4 s or fails, the page's script requests the list instead.
+- The page may use an edge copy of the list that is up to 1 hour old, so visitors don't wait for the index. The Worker refreshes that copy after it answers. When the list is over 60 s old, the script asks the API for the current one and adds, moves or removes photos to match.
+- A service worker (`src/pages/gallery/serviceWorker.ts`) saves one thing, the last gallery page. The next visit to `/` opens from it at once, also offline, and then asks for the current list. It ignores every other request. Browsers with data saving or a 2G connection don't get it. **To switch it off**, set `SERVICE_WORKER_ON` to `false` and deploy. Browsers remove it on their next visit. Keep the `/sw.js` route.
+- The film roll and camera photos ship as WebP and AVIF. Both have the same URL, and the `Accept` header picks. Give a changed photo a new name in both formats.
+- Fonts are `immutable` for a year. Give a changed font a new file name. The title uses its own 2 KB font inside the page, with only the letters of the title. `src/pages/gallery/fonts/index.ts` says how to rebuild it.
 - `www.` requests redirect to the bare host, so the two hosts share one set of cache entries. Route both hosts to the Worker, or remove `canonicalRedirect` in `src/app/security.ts` if you serve only `www`.
-- The gallery page `/` is `no-cache`, so browsers revalidate on every visit.
+- The gallery page `/` is `no-cache`, so browsers without the service worker revalidate on every visit.
 - Admin responses are `private, no-store`.
 - Every response, including 304s, 404s and redirects, carries the security headers (HSTS, `nosniff`, referrer and permissions policies).
 
 ## Known limitations
 
 - Deleting a photo purges the edge cache only in the data center that handled the delete. Other data centers can serve their copy for up to 1 hour. A direct `/cdn-cgi/image/` URL skips the Worker, so Cloudflare can answer it from its own cache for about as long, even in the same data center. Browsers that already loaded it can keep it for a year.
-- The photo list has the same problem. Uploads, edits and deletes purge the cached first page only in the local data center, so other data centers can show a stale list for up to 60 seconds.
+- The photo list has the same problem. Uploads, edits and deletes purge the cached first page only in the local data center. Elsewhere the API can be 60 seconds behind, and the page can show an older list for a moment before it corrects itself.
 - Search loads and scans every image's metadata on each request. That is fine for a personal gallery but does not scale.
 - The index holds at most 5,000 images (`LIST_LIMITS.maxPhotos` in `src/domain/contract.ts`). Uploads past that fail with a 409.
 
