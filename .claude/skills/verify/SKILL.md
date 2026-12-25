@@ -15,7 +15,7 @@ npm ci
 node .claude/skills/verify/verify.mjs
 ```
 
-The script runs `npm test`, starts `wrangler dev` with throwaway storage, uploads 8 test photos, drives a real browser at 1440, 820 and 390 px, saves screenshots, and stops the server. 820 and 390 use touch. It checks the gallery, theme toggle, carousel, admin upload, admin manage and the console. It takes under a minute once set up.
+The script runs `npm test`, starts `wrangler dev` with throwaway storage, uploads 8 test photos, drives a real browser at 1440, 820 and 390 px, saves screenshots, and stops the server. 820 and 390 use touch. It checks the gallery, theme toggle, carousel, admin upload, search, editing and the console. It takes under a minute once set up.
 
 - Needs Node 22 and Chrome or Chromium. Set `CHROME_PATH` if it is not found (Linux arm64 has no Google Chrome).
 - Linux with glibc older than 2.35 also needs Docker, because `workerd` cannot run there. The script handles it.

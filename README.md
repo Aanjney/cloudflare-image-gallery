@@ -15,7 +15,7 @@ Just wanted to build something to document and showcase my film photography jour
 - Viewer that grows out of the photo you picked, with swipe, arrow keys and `Image.decode()`-based preloading
 - Light and darkroom themes with shared preference across pages
 - All motion is off when the system asks for reduced motion
-- Admin dashboard with drag-and-drop upload, progress tracking, search, inline metadata editing, and stats
+- Admin page in the same look: drop a roll of photos, tap its film, and set the details for all of them or a few at once. Below it, every photo by roll, with search and editing
 - AVIF/WebP/JPEG negotiation from the `Accept` header
 - Responsive `srcset` with several width breakpoints
 - Requested widths and qualities on `/img` snap to a fixed allowed set, so random values can't create endless variants
@@ -28,7 +28,7 @@ The gallery takes its colours from the film I shoot. `src/pages/gallery/stocks.t
 
 There is no client framework. Motion uses view transitions and scroll-driven CSS where the browser has them, and the page is complete without them. The type is [Shrikhand](https://fonts.google.com/specimen/Shrikhand) and [Anek Latin](https://fonts.google.com/specimen/Anek+Latin), served by the Worker.
 
-The first version was inspired by [objective.framer.website/people](https://objective.framer.website/people), and the admin pages still look like it. Vibe coded most of the UI with Claude, lol, and spent way too long battling random CSS properties and HTML structure.
+The first version was inspired by [objective.framer.website/people](https://objective.framer.website/people). Vibe coded most of the UI with Claude, lol, and spent way too long battling random CSS properties and HTML structure.
 
 | Screen  | Preview                        |
 | ------- | ------------------------------ |
@@ -116,7 +116,7 @@ ACCESS_TEAM_DOMAIN = "your-team"
 ACCESS_AUD = "your-access-application-aud-tag"
 ```
 
-`ADMIN_PATH` is where the admin dashboard lives. It defaults to `/_admin`. Pick something non-obvious, and cover the same path in your Cloudflare Access application (`yourdomain.com/your-secret-admin-path/*`).
+`ADMIN_PATH` is where the admin page lives. It defaults to `/_admin`. Pick something non-obvious, and cover the same path in your Cloudflare Access application (`yourdomain.com/your-secret-admin-path/*`).
 
 `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` are required. Without them every admin route returns 401. `ACCESS_TEAM_DOMAIN` accepts `your-team`, `your-team.cloudflareaccess.com` or a full `https://` URL. `ACCESS_AUD` is the AUD tag of your Access application, under Zero Trust > Access > Applications > your app > Overview.
 
@@ -139,7 +139,7 @@ npm run format       # Format with Prettier
 
 ## Admin authentication
 
-Cloudflare Access protects the admin dashboard. Configure an Access application that covers `yourdomain.com/<your-admin-path>/*`.
+Cloudflare Access protects the admin page. Configure an Access application that covers `yourdomain.com/<your-admin-path>/*`.
 
 The Worker does not trust Access headers on their own. On every admin route it reads the `Cf-Access-Jwt-Assertion` header and checks the JWT itself:
 
@@ -166,7 +166,7 @@ Admin requests other than `GET` and `HEAD` must also send an `Origin` header equ
 | GET    | `/credits`                   | Public | Photo credits                                               |
 | GET    | `/favicon.svg`               | Public | Favicon                                                     |
 | GET    | `/favicon.ico`               | Public | Redirects to `/favicon.svg`                                 |
-| GET    | `/<admin>/`                  | Admin  | Dashboard UI                                                |
+| GET    | `/<admin>/`                  | Admin  | Admin page                                                  |
 | GET    | `/<admin>/ping`              | Admin  | Auth check                                                  |
 | GET    | `/<admin>/api/stats`         | Admin  | Image count, total bytes, average size, latest upload       |
 | POST   | `/<admin>/api/upload`        | Admin  | Upload one image as multipart form data                     |
