@@ -1,160 +1,150 @@
-import { UPLOAD_ACCEPT_ATTRIBUTE, UPLOAD_FORMAT_LABEL } from '../../domain/uploadPolicy';
-import { iconSet } from '../shared/styles';
-import { themeToggleButton } from '../shared/theme';
+import { UPLOAD_ACCEPT_ATTRIBUTE } from '../../domain/uploadPolicy';
+import { ICON as GALLERY_ICON } from '../gallery/markup';
+import { photoUrl } from '../gallery/photos';
+import { HOUSE_TONE, STOCKS } from '../gallery/stocks';
 
 export const ID = {
-  mobileToggle: 'mobileToggle',
-  sidebar: 'sidebar',
-  sidebarScrim: 'sidebarScrim',
-  tabUpload: 'tab-upload',
-  tabManage: 'tab-manage',
-  dropArea: 'dropArea',
+  film: 'film',
   filePicker: 'filePicker',
-  queueCount: 'queueCount',
-  clearQueue: 'clearQueue',
+  queueList: 'queueList',
+  addPhotos: 'addPhotos',
   uploadProgress: 'uploadProgress',
-  uploadLabel: 'uploadLabel',
   uploadCount: 'uploadCount',
   uploadFill: 'uploadFill',
   uploadStatus: 'uploadStatus',
-  queueList: 'queueList',
+  queuePanel: 'queuePanel',
+  queueTarget: 'queueTarget',
+  selectAll: 'selectAll',
+  queueFields: 'queueFields',
+  clearQueue: 'clearQueue',
   startUpload: 'startUpload',
-  statTotal: 'statTotal',
-  statStorage: 'statStorage',
-  statLatest: 'statLatest',
-  statAvgSize: 'statAvgSize',
-  statsError: 'statsError',
   searchInput: 'searchInput',
+  rollFilter: 'rollFilter',
   manageError: 'manageError',
-  backfillPlaceholders: 'backfillPlaceholders',
+  retryLoad: 'retryLoad',
   manageBody: 'manageBody',
   manageEmpty: 'manageEmpty',
+  pager: 'pager',
   pageInfo: 'pageInfo',
   prevPage: 'prevPage',
   nextPage: 'nextPage',
+  stats: 'stats',
+  backfillPlaceholders: 'backfillPlaceholders',
+  notice: 'notice',
+  editor: 'editor',
+  editorPhoto: 'editorPhoto',
+  editorFile: 'editorFile',
+  editorFields: 'editorFields',
+  editorError: 'editorError',
+  editorActions: 'editorActions',
+  editorSave: 'editorSave',
+  editorCopy: 'editorCopy',
+  editorDelete: 'editorDelete',
+  editorConfirm: 'editorConfirm',
+  editorConfirmDelete: 'editorConfirmDelete',
+  editorKeep: 'editorKeep',
+  editorClose: 'editorClose',
 } as const;
 
 export const LABEL = {
-  upload: 'Upload to archive',
-  backfill: 'Backfill colors',
+  upload: 'Upload',
+  backfill: 'Add missing colors',
 } as const;
 
-export const { icon: ICON, iconNames: ICON_NAMES } = iconSet([
-  'add_a_photo',
-  'cloud_upload',
-  'content_copy',
-  'dark_mode',
-  'delete',
-  'edit',
-  'grid_view',
-  'home',
-  'light_mode',
-  'menu',
-  'search',
-]);
+const line = (d: string) =>
+  `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
 
-export const MANAGE_COLUMNS = [
-  '<th>Preview</th>',
-  '<th>Location / Year</th>',
-  '<th>Size</th>',
-  '<th>Uploaded</th>',
-  '<th class="text-right">Actions</th>',
-];
+export const ICON = {
+  ...GALLERY_ICON,
+  add: line('M12 4v16M4 12h16'),
+  // The gallery page itself: one big photo over two small ones.
+  gallery: line('M3 4h18v9H3zM3 16.5h8V21H3zM14 16.5h7V21h-7z'),
+  remove: line('M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6M14 11v6'),
+  search: line('M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.5 15.5L21 21'),
+};
+
+const rollFilters = STOCKS.map(
+  ({ name, tone, match, photo }) =>
+    `<button type="button" data-tone="${tone}" data-match="${match}" aria-pressed="false" aria-label="Only ${name}" title="${name}"><img class="can" src="${photo?.src}" width="${photo?.width}" height="300" alt="" /></button>`,
+).join('');
 
 export function buildAdminBody(): string {
-  return `<button class="mobile-toggle" type="button" aria-label="Toggle sidebar" aria-controls="${ID.sidebar}" aria-expanded="false" id="${ID.mobileToggle}">
-  <span aria-hidden="true" class="material-symbols-outlined">${ICON.menu}</span>
-</button>
-
-<aside class="sidebar" id="${ID.sidebar}">
-  <nav class="sidebar-nav" aria-label="Admin navigation">
-    <button class="nav-item active" data-tab="${ID.tabUpload}" type="button" aria-current="page">
-      <span aria-hidden="true" class="material-symbols-outlined">${ICON.add_a_photo}</span><span>Upload</span>
-    </button>
-    <button class="nav-item" data-tab="${ID.tabManage}" type="button">
-      <span aria-hidden="true" class="material-symbols-outlined">${ICON.grid_view}</span><span>Manage</span>
-    </button>
-  </nav>
-  <div class="sidebar-footer">
-    <a href="/" class="nav-item"><span aria-hidden="true" class="material-symbols-outlined">${ICON.home}</span><span>View gallery</span></a>
+  return `<header class="bench" data-tone="${HOUSE_TONE}">
+  <div class="bench-head">
+    <h1>Load film</h1>
+    <nav class="tools" aria-label="Site">
+      <a href="/" aria-label="View gallery" title="View gallery">${ICON.gallery}</a>
+      <button type="button" id="themeToggle" aria-label="Toggle light/dark mode">${ICON.bulb}</button>
+    </nav>
   </div>
-</aside>
-<div class="sidebar-scrim" id="${ID.sidebarScrim}"></div>
-
-<header class="top-bar">
-  ${themeToggleButton({ dark: ICON.dark_mode, light: ICON.light_mode })}
+  <div class="film" id="${ID.film}">
+    <img class="cartridge" src="${photoUrl('kodak-gold-large-v1.webp')}" width="466" height="800" alt="" />
+    <div class="film-frames" id="${ID.queueList}">
+      <button type="button" class="add" id="${ID.addPhotos}">${ICON.add}<span>Add photos</span></button>
+    </div>
+  </div>
+  <input id="${ID.filePicker}" type="file" accept="${UPLOAD_ACCEPT_ATTRIBUTE}" multiple hidden />
+  <div class="upload-state">
+    <div id="${ID.uploadProgress}" class="progress" hidden>
+      <div class="progress-track"><div class="progress-fill" id="${ID.uploadFill}"></div></div>
+      <span id="${ID.uploadCount}"></span>
+    </div>
+    <p id="${ID.uploadStatus}" role="status"></p>
+  </div>
+  <section class="queue-panel" id="${ID.queuePanel}" aria-labelledby="${ID.queueTarget}" hidden>
+    <div class="queue-target">
+      <h2 id="${ID.queueTarget}" tabindex="-1" aria-live="polite"></h2>
+      <button type="button" class="quiet" id="${ID.selectAll}" hidden>Back to all</button>
+    </div>
+    <div class="details" id="${ID.queueFields}"></div>
+    <div class="actions">
+      <button type="button" class="primary" id="${ID.startUpload}">${LABEL.upload}</button>
+      <button type="button" class="quiet" id="${ID.clearQueue}">Clear all</button>
+    </div>
+  </section>
 </header>
 
-<main class="main-content">
-  <section id="${ID.tabUpload}">
-    <header class="section-header">
-      <div class="breadcrumbs">Dashboard / Upload</div>
-      <h2>Upload</h2><div class="header-line"></div>
-    </header>
-    <div id="${ID.dropArea}" class="drop-zone">
-      <div class="drop-zone-hl"></div>
-      <span aria-hidden="true" class="material-symbols-outlined drop-icon">${ICON.cloud_upload}</span>
-      <h3>Drag photos here</h3><p>${UPLOAD_FORMAT_LABEL}</p>
-      <button type="button" class="btn-ghost">Choose files</button>
-      <div class="corner corner-tl"></div><div class="corner corner-tr"></div>
-      <div class="corner corner-bl"></div><div class="corner corner-br"></div>
-      <input id="${ID.filePicker}" type="file" accept="${UPLOAD_ACCEPT_ATTRIBUTE}" multiple style="display:none" />
-    </div>
-    <div class="queue-header">
-      <h3>Pending queue (<span id="${ID.queueCount}">0</span>)</h3>
-      <div class="queue-actions-bar">
-        <button id="${ID.clearQueue}" type="button" class="btn-ghost">Clear all</button>
-      </div>
-    </div>
-    <div id="${ID.uploadProgress}" class="upload-progress" style="display:none">
-      <div class="upload-progress-header">
-        <span class="upload-progress-label" id="${ID.uploadLabel}">Uploading</span>
-        <span class="upload-progress-count" id="${ID.uploadCount}"></span>
-      </div>
-      <div class="upload-progress-track"><div class="upload-progress-fill" id="${ID.uploadFill}"></div></div>
-    </div>
-    <p class="upload-progress-status" id="${ID.uploadStatus}" role="status"></p>
-    <div id="${ID.queueList}" class="queue-list"></div>
-    <div class="upload-footer">
-      <button id="${ID.startUpload}" type="button" class="btn-primary-lg">${LABEL.upload}</button>
-    </div>
-  </section>
+<main>
+  <div class="finder">
+    <label class="search">${ICON.search}<input id="${ID.searchInput}" type="search" aria-label="Search photos" placeholder="Search" autocomplete="off" enterkeyhint="search" /></label>
+    <div class="cans" id="${ID.rollFilter}" role="group" aria-label="Film">${rollFilters}</div>
+  </div>
+  <div class="message" id="${ID.manageError}" role="alert" hidden><p></p><button type="button" class="primary" id="${ID.retryLoad}">Try again</button></div>
+  <p class="message" id="${ID.manageEmpty}" hidden></p>
+  <div id="${ID.manageBody}"></div>
+</main>
 
-  <section id="${ID.tabManage}" hidden>
-    <header class="section-header">
-      <div class="breadcrumbs">Dashboard / Manage</div><h2>Manage</h2>
-      <div class="header-line"></div>
-    </header>
-    <div class="stats-grid">
-      <div class="stat-card stat-card-alt"><p class="stat-label">Total photos</p><p class="stat-value" id="${ID.statTotal}">&mdash;</p></div>
-      <div class="stat-card"><p class="stat-label">Storage used</p><p class="stat-value" id="${ID.statStorage}">&mdash;</p></div>
-      <div class="stat-card stat-card-alt"><p class="stat-label">Latest upload</p><p class="stat-value" id="${ID.statLatest}">&mdash;</p></div>
-      <div class="stat-card"><p class="stat-label">Average size</p><p class="stat-value" id="${ID.statAvgSize}">&mdash;</p></div>
+<footer class="foot">
+  <nav class="pager" id="${ID.pager}" aria-label="Pages" hidden>
+    <button type="button" id="${ID.prevPage}" aria-label="Newer photos">${ICON.prev}</button>
+    <span id="${ID.pageInfo}"></span>
+    <button type="button" id="${ID.nextPage}" aria-label="Older photos">${ICON.next}</button>
+  </nav>
+  <p id="${ID.stats}" role="status"></p>
+  <button type="button" class="quiet" id="${ID.backfillPlaceholders}" title="Gives photos without a placeholder color one, shown while the photo loads">${LABEL.backfill}</button>
+</footer>
+
+<p class="notice" id="${ID.notice}" role="status"></p>
+
+<dialog class="editor" id="${ID.editor}" aria-label="Edit photo" data-tone="${HOUSE_TONE}">
+  <div class="editor-photo"><img id="${ID.editorPhoto}" alt="" /></div>
+  <form class="editor-side" method="dialog" novalidate>
+    <p class="editor-file" id="${ID.editorFile}"></p>
+    <div class="details" id="${ID.editorFields}"></div>
+    <p class="error-text" id="${ID.editorError}" role="alert"></p>
+    <div class="actions" id="${ID.editorActions}">
+      <button type="submit" class="primary" id="${ID.editorSave}">Save</button>
+      <button type="button" class="square" id="${ID.editorCopy}" aria-label="Copy link" title="Copy link">${ICON.copy}</button>
+      <button type="button" class="square" id="${ID.editorDelete}" aria-label="Delete photo" title="Delete photo">${ICON.remove}</button>
     </div>
-    <p id="${ID.statsError}" class="error-text stats-error" role="status"></p>
-    <div class="manage-toolbar">
-      <label class="search-box"><span aria-hidden="true" class="material-symbols-outlined">${ICON.search}</span><input id="${ID.searchInput}" type="text" aria-label="Search archive" placeholder="Search archive…" /></label>
-      <div class="toolbar-actions">
-        <span id="${ID.manageError}" class="error-text" role="status"></span>
-        <button id="${ID.backfillPlaceholders}" class="btn-ghost" type="button">${LABEL.backfill}</button>
+    <div class="confirm" id="${ID.editorConfirm}" role="group" aria-label="Delete photo" hidden>
+      <p>Delete this photo from the gallery and storage? It can’t be undone.</p>
+      <div class="actions">
+        <button type="button" class="primary" id="${ID.editorConfirmDelete}">Delete</button>
+        <button type="button" class="quiet" id="${ID.editorKeep}">Keep it</button>
       </div>
     </div>
-    <div class="manage-table-wrap">
-      <table class="manage-table">
-        <thead><tr>
-          ${MANAGE_COLUMNS.join('')}
-        </tr></thead>
-        <tbody id="${ID.manageBody}"></tbody>
-      </table>
-    </div>
-    <div id="${ID.manageEmpty}" class="empty-state" style="display:none"></div>
-    <footer class="manage-footer">
-      <span id="${ID.pageInfo}" class="page-info"></span>
-      <div class="manage-footer-nav">
-        <button id="${ID.prevPage}" class="btn-ghost" type="button">Previous</button>
-        <button id="${ID.nextPage}" class="btn-ghost" type="button">Next</button>
-      </div>
-    </footer>
-  </section>
-</main>`;
+  </form>
+  <button type="button" class="editor-close" id="${ID.editorClose}" aria-label="Close">${ICON.close}</button>
+</dialog>`;
 }
