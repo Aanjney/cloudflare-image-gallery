@@ -187,10 +187,6 @@ h1 .tall{display:none}
   @keyframes load{from{translate:-60vw 0}}
   @keyframes seat{from{translate:-120% -50%;rotate:-25deg}}
   .shot img{transition:opacity .25s}
-  /* The orange film base clears off the photo. Opacity only: animating a filter here made fast scrolling stutter. */
-  .shot::after{content:'';position:absolute;inset:0;background:#d9742b;opacity:0;pointer-events:none}
-  .frame.loaded.seen .shot::after{animation:develop .8s ease-out}
-  @keyframes develop{from{opacity:1}to{opacity:0}}
   .stage::after{transition:scale .5s}
   .carousel[aria-busy=true] .stage::after{transition:scale 4s var(--out)}
   .snap .cam-lens{animation:blink .38s}
@@ -206,7 +202,8 @@ h1 .tall{display:none}
   .print:hover{rotate:0deg;scale:1.05}
   .print.fresh{animation:drop .6s var(--out) backwards}
   @keyframes drop{from{opacity:0;scale:.35;rotate:0deg;translate:calc(-50% + var(--dx)) calc(-50% + var(--dy))}}
-  .print .shot::after{background:#f4efe2}
+  .print .shot::after{content:'';position:absolute;inset:0;background:#f4efe2;opacity:0;pointer-events:none}
+  @keyframes develop{from{opacity:1}to{opacity:0}}
   .print.fresh .shot::after{animation:develop 1.8s .2s ease-in both}
   ::view-transition-group(*){animation-duration:.36s;animation-timing-function:var(--out)}
   .dark-switch::view-transition-old(root){animation:none}

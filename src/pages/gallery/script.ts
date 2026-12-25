@@ -451,14 +451,6 @@ const saved = isSavedPage ? remembered() : [];
 
   /* ---- What is on screen ---- */
 
-  const seen = new IntersectionObserver((entries) => {
-    entries.forEach((entry) => {
-      if (!entry.isIntersecting) return;
-      entry.target.classList.add('seen');
-      seen.unobserve(entry.target);
-    });
-  }, { rootMargin: '0px 0px -8% 0px' });
-
   /* Whatever crosses the middle of the screen: a roll lights its canister, a frame sets the counter. */
   const middle = new IntersectionObserver((entries) => {
     entries.forEach(({ target, isIntersecting }) => {
@@ -491,7 +483,6 @@ const saved = isSavedPage ? remembered() : [];
     await layOut();
     page.forEach((item) => {
       const { frame } = frames.get(item.id);
-      seen.observe(frame);
       middle.observe(frame);
     });
     /* The top of the first photo already shows under the strip on phones. */
@@ -504,7 +495,6 @@ const saved = isSavedPage ? remembered() : [];
   function removeItem(item) {
     const { id, roll } = item;
     const { frame } = frames.get(id);
-    seen.unobserve(frame);
     middle.unobserve(frame);
     frame.remove();
     frames.delete(id);
