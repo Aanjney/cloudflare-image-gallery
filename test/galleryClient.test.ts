@@ -390,6 +390,20 @@ describe('image loading', () => {
     );
   });
 
+  it('starts the full photo when a frame is pressed, and drops it when the press becomes a scroll', async () => {
+    const g = runGallery(noFetch, { firstPage: list(photos('a', 3)) });
+    await settle();
+    const press = { isPrimary: true, pointerType: 'touch' };
+    g.send(g.$('.frame'), 'pointerdown', press);
+    expect(g.preloads).toHaveLength(1);
+    expect(g.preloads[0].srcset).toContain('/img/');
+
+    g.send(g.$('.frame'), 'pointercancel');
+    expect(g.preloads[0].srcset).toBe('');
+    g.send(g.$('.frame'), 'pointerdown', press);
+    expect(g.preloads).toHaveLength(2);
+  });
+
   it('stops holding back the frames when a strip image stalls', async () => {
     const g = runGallery(noFetch, { firstPage: list(photos('a', 3)) });
     await vi.advanceTimersByTimeAsync(2600);
@@ -665,6 +679,12 @@ describe('camera', () => {
 describe('a page saved from an earlier visit', () => {
   const HOUR = 3_600_000;
   const old = (items: Photo[]) => list(items, null, Date.now() - HOUR);
+  /** The page asks for the list once the strip has its images. */
+  const stripIn = async (g: ReturnType<typeof runGallery>) => {
+    await settle();
+    g.settleStrip();
+    await settle();
+  };
   const gold = { filmStock: 'Kodak Gold 200' };
 
   it('shows its photos at once, then matches the current list', async () => {
@@ -674,6 +694,8 @@ describe('a page saved from an earlier visit', () => {
     });
     await settle();
     expect(g.frameIds().sort()).toEqual(['a0', 'a1', 'a2', 'g0']);
+    expect(g.fetchMock).not.toHaveBeenCalled();
+    await stripIn(g);
     expect(g.fetchMock.mock.calls.map(([url]) => url)).toEqual(['/api/images?limit=200']);
 
     answer(page([...photos('a', 2), { id: 'new' }]));
@@ -689,6 +711,7 @@ describe('a page saved from an earlier visit', () => {
   it('moves a photo whose details changed', async () => {
     const [a0, a1] = photos('a', 2);
     const g = runGallery(async () => page([a0, { ...a1, ...gold }]), { firstPage: old([a0, a1]) });
+    await stripIn(g);
     await vi.advanceTimersByTimeAsync(100);
     expect(g.$$('.frame')).toHaveLength(2);
     expect(g.$$('.roll h2').map((h) => h.textContent)).toContain('Gold');
@@ -699,7 +722,7 @@ describe('a page saved from an earlier visit', () => {
     const g = runGallery(() => new Promise<Response>((resolve) => (answer = resolve)), {
       firstPage: old(photos('a', 3)),
     });
-    await settle();
+    await stripIn(g);
     g.$('.frame').click();
     answer(page(photos('a', 1)));
     await vi.advanceTimersByTimeAsync(100);
@@ -712,6 +735,7 @@ describe('a page saved from an earlier visit', () => {
 
   it('says so when every photo is gone', async () => {
     const g = runGallery(async () => page([]), { firstPage: old(photos('a', 2)) });
+    await stripIn(g);
     await vi.advanceTimersByTimeAsync(100);
     expect(g.$$('.frame, #strip img')).toHaveLength(0);
     expect(g.$('.message').textContent).toBe('No photos yet.');

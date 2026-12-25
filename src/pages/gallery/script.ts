@@ -488,6 +488,8 @@ const saved = isSavedPage ? remembered() : [];
       seen.observe(frame);
       middle.observe(frame);
     });
+    /* The top of the first photo already shows under the strip on phones. */
+    frames.get(order[0].id).img.fetchPriority = 'high';
     stripSettled.then(() => loadFrames(page.filter((item) => frames.has(item.id))));
     if (!prints) nearEnd.observe(end);
     if (carousel.open) showDetails();
@@ -543,6 +545,9 @@ const saved = isSavedPage ? remembered() : [];
   async function start() {
     let failed = await readList((items) => later(() => addPage(items)), FIRST_PAGE);
     if (isOldPage) {
+      /* The photos on screen download first. */
+      await work;
+      await stripSettled;
       const items = [];
       failed = await readList((page) => items.push(...page));
       /* Without an answer the older page stays. That is also how the page works offline. */
@@ -668,6 +673,30 @@ const saved = isSavedPage ? remembered() : [];
     });
   }
 
+  /* The full photo starts loading while the finger or button is still down, or the mouse rests on a frame. */
+  const itemAt = (target) => {
+    const frame = target.closest('.frame');
+    return frame && order.find((item) => item.id === frame.dataset.id);
+  };
+  let restTimer = 0;
+  grid.addEventListener('pointerover', (e) => {
+    clearTimeout(restTimer);
+    if (e.pointerType !== 'mouse' || isSlowLink) return;
+    const item = itemAt(e.target);
+    if (item) restTimer = setTimeout(preload, 80, item);
+  });
+  grid.addEventListener('pointerdown', (e) => {
+    const item = e.isPrimary && itemAt(e.target);
+    if (!item || preloaded.has(item.id)) return;
+    const img = preload(item);
+    /* The press became a scroll. */
+    grid.addEventListener('pointercancel', () => {
+      if (img.naturalWidth || carousel.open) return;
+      img.srcset = '';
+      img.src = '';
+      preloaded.delete(item.id);
+    }, { once: true });
+  });
   grid.addEventListener('click', (e) => {
     const frame = e.target.closest('.frame');
     if (!frame) return;
