@@ -4,7 +4,7 @@ import { buildAdminHTML } from '../src/pages/admin';
 import { buildGalleryHTML } from '../src/pages/gallery';
 import { emitBrowserFetchHelper, emitBrowserPageWalker } from '../src/pages/shared/script';
 import { emitThemeBootstrap } from '../src/pages/shared/theme';
-import type { ListResponse } from '../src/types';
+import type { ListedPage } from '../src/pages/gallery/script';
 
 type Photo = { id: string; filmStock?: string; location?: string; year?: string } & Record<
   string,
@@ -14,8 +14,8 @@ type Photo = { id: string; filmStock?: string; location?: string; year?: string 
 const photos = (prefix: string, n: number, fields: Partial<Photo> = {}): Photo[] =>
   Array.from({ length: n }, (_, i) => ({ id: prefix + i, width: 3, height: 2, ...fields }));
 
-const list = (items: Photo[], cursor: string | null = null) =>
-  ({ items, cursor }) as unknown as ListResponse;
+const list = (items: Photo[], cursor: string | null = null, listedAt = Date.now()) =>
+  ({ items, cursor, listedAt }) as unknown as ListedPage;
 
 const page = (items: Photo[], cursor: string | null = null) =>
   new Response(JSON.stringify({ items, cursor }), { status: 200 });
@@ -26,11 +26,16 @@ const SCREEN = { width: 1000, height: 800 };
 function runGallery(
   fetchImpl: (url: string, init?: RequestInit) => Promise<Response>,
   opts: {
-    firstPage?: ListResponse;
+    firstPage?: ListedPage;
     writeText?: () => Promise<void>;
     prompt?: (...args: unknown[]) => void;
     devicePixelRatio?: number;
     connection?: { saveData?: boolean; effectiveType?: string };
+    serviceWorker?: object;
+    /** The page comes from the service worker, which drops the image preloads. */
+    saved?: boolean;
+    /** What an earlier visit left in localStorage. */
+    storage?: Record<string, string>;
     /** Runs view transition updates after a tick, as browsers do. Otherwise motion is off. */
     transitions?: boolean;
     motion?: boolean;
@@ -41,7 +46,7 @@ function runGallery(
   const html = buildGalleryHTML('https://example.com/', opts.firstPage ?? null);
   const body = html.slice(html.indexOf('<body>') + 6, html.lastIndexOf('<script>'));
   document.head.innerHTML = '<meta name="theme-color">';
-  document.body.innerHTML = body;
+  document.body.innerHTML = opts.saved ? body.replace(/<link[^>]*>/g, '') : body;
   const proto = window.HTMLElement.prototype as unknown as { getBoundingClientRect: () => object };
   let boxWidth = 300;
   proto.getBoundingClientRect = () => {
@@ -55,6 +60,10 @@ function runGallery(
         return { ready: done, finished: done.then(() => {}) };
       },
     });
+  }
+
+  for (const [key, value] of Object.entries(opts.storage ?? {})) {
+    window.localStorage.setItem(key, value);
   }
 
   const preloads: { decoded: () => void; srcset: string }[] = [];
@@ -109,6 +118,7 @@ function runGallery(
     navigator: {
       clipboard: { writeText: opts.writeText ?? (() => Promise.resolve()) },
       connection: opts.connection,
+      serviceWorker: opts.serviceWorker,
     },
     matchMedia: () => ({ matches: !(opts.transitions || opts.motion) }),
     IntersectionObserver: Observer,
@@ -148,6 +158,9 @@ function runGallery(
     send,
     frameIds: () => $$('.frame').map((f) => f.dataset.id),
     gridImgs: () => $$('.frame img') as HTMLImageElement[],
+    /** Runs what waits for the window's load event. */
+    windowLoaded: () => windowEvents.load?.(),
+    storage: window.localStorage,
     settleStrip: () => $$('#strip img').forEach((img) => send(img, 'load')),
     key: (key: string) => send(document, 'keydown', { key }),
     counter: () => $('#carouselCounter').textContent,
@@ -646,6 +659,108 @@ describe('camera', () => {
     expect(left()).toBe('36');
     await press();
     expect(left()).toBe('35');
+  });
+});
+
+describe('a page saved from an earlier visit', () => {
+  const HOUR = 3_600_000;
+  const old = (items: Photo[]) => list(items, null, Date.now() - HOUR);
+  const gold = { filmStock: 'Kodak Gold 200' };
+
+  it('shows its photos at once, then matches the current list', async () => {
+    let answer!: (response: Response) => void;
+    const g = runGallery(() => new Promise<Response>((resolve) => (answer = resolve)), {
+      firstPage: old([...photos('a', 3), ...photos('g', 1, gold)]),
+    });
+    await settle();
+    expect(g.frameIds().sort()).toEqual(['a0', 'a1', 'a2', 'g0']);
+    expect(g.fetchMock.mock.calls.map(([url]) => url)).toEqual(['/api/images?limit=200']);
+
+    answer(page([...photos('a', 2), { id: 'new' }]));
+    await vi.runOnlyPendingTimersAsync();
+    expect(g.frameIds().sort()).toEqual(['a0', 'a1', 'new']);
+    expect(g.$$('.roll')).toHaveLength(1);
+    expect(g.$$('#dockRolls a')).toHaveLength(1);
+    const onStrip = g.$$('#strip img').map((img) => img.dataset.id);
+    expect(onStrip).not.toContain('a2');
+    expect(onStrip).not.toContain('g0');
+  });
+
+  it('moves a photo whose details changed', async () => {
+    const [a0, a1] = photos('a', 2);
+    const g = runGallery(async () => page([a0, { ...a1, ...gold }]), { firstPage: old([a0, a1]) });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(g.$$('.frame')).toHaveLength(2);
+    expect(g.$$('.roll h2').map((h) => h.textContent)).toContain('Gold');
+  });
+
+  it('waits for an open viewer before it removes a photo', async () => {
+    let answer!: (response: Response) => void;
+    const g = runGallery(() => new Promise<Response>((resolve) => (answer = resolve)), {
+      firstPage: old(photos('a', 3)),
+    });
+    await settle();
+    g.$('.frame').click();
+    answer(page(photos('a', 1)));
+    await vi.advanceTimersByTimeAsync(100);
+    expect(g.$$('.frame')).toHaveLength(3);
+    g.viewer().open = false;
+    g.send(g.viewer(), 'close');
+    await vi.advanceTimersByTimeAsync(100);
+    expect(g.frameIds()).toEqual(['a0']);
+  });
+
+  it('says so when every photo is gone', async () => {
+    const g = runGallery(async () => page([]), { firstPage: old(photos('a', 2)) });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(g.$$('.frame, #strip img')).toHaveLength(0);
+    expect(g.$('.message').textContent).toBe('No photos yet.');
+  });
+
+  it('keeps its photos without a connection', async () => {
+    const g = runGallery(noFetch, { firstPage: old(photos('a', 3)) });
+    await vi.runOnlyPendingTimersAsync();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(g.$$('.frame')).toHaveLength(3);
+    expect(g.$('.message')).toBeNull();
+  });
+
+  it('starts the strip with the photos it showed last', async () => {
+    const firstPage = old(photos('a', 12));
+    const g = runGallery(noFetch, {
+      firstPage,
+      saved: true,
+      storage: { strip: '["a7","gone","a3"]' },
+    });
+    await settle();
+    expect(
+      g
+        .$$('#strip img')
+        .map((img) => img.dataset.id)
+        .slice(2, 4),
+    ).toEqual(['a7', 'a3']);
+    g.send(g.$$('#strip img')[3], 'load');
+    expect(JSON.parse(g.storage.getItem('strip')!).slice(0, 2)).toEqual(['a3', 'a7']);
+  });
+});
+
+describe('service worker', () => {
+  const visit = async (connection?: { saveData?: boolean; effectiveType?: string }) => {
+    const register = vi.fn(async () => {});
+    const g = runGallery(noFetch, {
+      firstPage: list(photos('a', 1)),
+      connection,
+      serviceWorker: { register },
+    });
+    g.windowLoaded();
+    await vi.advanceTimersByTimeAsync(5000);
+    return register;
+  };
+
+  it('is registered after the page has loaded, but not when data is scarce', async () => {
+    expect(await visit()).toHaveBeenCalledWith('/sw.js');
+    expect(await visit({ saveData: true })).not.toHaveBeenCalled();
+    expect(await visit({ effectiveType: '2g' })).not.toHaveBeenCalled();
   });
 });
 

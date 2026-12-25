@@ -1,10 +1,11 @@
 import type { Context } from 'hono';
 import { getEdgeCache } from '../app/cache';
-import { PRIVATE_NO_STORE } from '../app/cacheControl';
+import { IMAGE_EDGE_TTL_SECONDS, LIST_FRESH_SECONDS, PRIVATE_NO_STORE } from '../app/cacheControl';
 import { listImages } from '../do/client';
 import { GALLERY_FIRST_PAGE_PATH, PUBLIC_PATHS, firstPageCacheKey } from '../domain/contract';
 import { buildGalleryShell, buildGalleryTail } from '../pages/gallery';
 import type { Env, GalleryApp, ListResponse } from '../types';
+import type { ListedPage } from '../pages/gallery/script';
 import { indexFailureResponse } from './errors';
 
 type ListParams = { cursor?: string; limit?: string; q?: string };
@@ -16,39 +17,57 @@ const FIRST_PAGE_PARAMS: ListParams = {
 /** After this the page goes out without photos and its script asks the API, which retries. */
 const FIRST_PAGE_TIMEOUT_MS = 4000;
 
-const listResponse = async (
-  c: Context<{ Bindings: Env }>,
-  params: ListParams,
-  edgeKey: string | null,
-): Promise<Response> => {
-  const cache = getEdgeCache();
-  const cached = edgeKey && (await cache.match(edgeKey));
-  if (cached) return cached;
+type GalleryContext = Context<{ Bindings: Env }>;
 
-  const listed = await listImages(c.env, params);
-  if (!listed.ok) return indexFailureResponse(listed);
+/** Set on the edge entry only. */
+const LISTED_AT_HEADER = 'X-Listed-At';
 
-  const listResp = c.json(listed.data, 200, {
-    'Cache-Control': params.q ? PRIVATE_NO_STORE : 'public, max-age=30, s-maxage=60',
-  });
-  // A put racing an upload or delete purge can keep a stale first page until s-maxage.
-  // Fencing it needs an index version to re-check, so that bound is accepted instead.
-  if (edgeKey) c.executionCtx.waitUntil(cache.put(edgeKey, listResp.clone()));
-  return listResp;
+/**
+ * The page may use an entry as long as its photos may be at the edge, so nobody waits for the
+ * index. The API answers with it for a minute. Both share one entry, so one purge clears both.
+ */
+const readFirstPage = async (c: GalleryContext) => {
+  const entry = await getEdgeCache().match(firstPageCacheKey(new URL(c.req.url).origin));
+  if (!entry) return null;
+  const listedAt = Number(entry.headers.get(LISTED_AT_HEADER));
+  return { entry, listedAt, isFresh: Date.now() - listedAt < LIST_FRESH_SECONDS * 1000 };
 };
 
-const firstPageOrNull = async (c: Context<{ Bindings: Env }>): Promise<ListResponse | null> => {
+// A put racing an upload or delete purge can keep a stale first page. The API stops using it after
+// a minute and replaces it. Fencing it needs an index version to re-check, so that is accepted.
+const storeFirstPage = (c: GalleryContext, data: ListResponse, listedAt: number) =>
+  getEdgeCache().put(
+    firstPageCacheKey(new URL(c.req.url).origin),
+    Response.json(data, {
+      headers: {
+        'Cache-Control': `public, s-maxage=${IMAGE_EDGE_TTL_SECONDS}`,
+        [LISTED_AT_HEADER]: String(listedAt),
+      },
+    }),
+  );
+
+const listFirstPage = async (c: GalleryContext) => {
+  const listedAt = Date.now();
+  const listed = await listImages(c.env, FIRST_PAGE_PARAMS);
+  if (listed.ok) c.executionCtx.waitUntil(storeFirstPage(c, listed.data, listedAt));
+  return { listed, listedAt };
+};
+
+const LIST_CACHE = `public, max-age=30, s-maxage=${LIST_FRESH_SECONDS}`;
+
+const firstPageOrNull = async (c: GalleryContext): Promise<ListedPage | null> => {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<null>((resolve) => {
     timer = setTimeout(() => resolve(null), FIRST_PAGE_TIMEOUT_MS);
   });
   const read = async () => {
-    const resp = await listResponse(
-      c,
-      FIRST_PAGE_PARAMS,
-      firstPageCacheKey(new URL(c.req.url).origin),
-    );
-    return resp.ok ? ((await resp.json()) as ListResponse) : null;
+    const cached = await readFirstPage(c);
+    if (cached) {
+      if (!cached.isFresh) c.executionCtx.waitUntil(listFirstPage(c));
+      return { ...((await cached.entry.json()) as ListResponse), listedAt: cached.listedAt };
+    }
+    const { listed, listedAt } = await listFirstPage(c);
+    return listed.ok ? { ...listed.data, listedAt } : null;
   };
   return Promise.race([read().catch(() => null), timeout]).finally(() => clearTimeout(timer));
 };
@@ -56,14 +75,28 @@ const firstPageOrNull = async (c: Context<{ Bindings: Env }>): Promise<ListRespo
 export const registerGalleryRoutes = (app: GalleryApp) => {
   app.get('/api/health', (c) => c.json({ ok: true, now: new Date().toISOString() }));
 
-  app.get(PUBLIC_PATHS.images, (c) => {
+  app.get(PUBLIC_PATHS.images, async (c) => {
     const url = new URL(c.req.url);
-    const isFirstPage = url.pathname + url.search === GALLERY_FIRST_PAGE_PATH;
-    return listResponse(
-      c,
-      { cursor: c.req.query('cursor'), limit: c.req.query('limit'), q: c.req.query('q') },
-      isFirstPage ? firstPageCacheKey(url.origin) : null,
-    );
+    if (url.pathname + url.search === GALLERY_FIRST_PAGE_PATH) {
+      const cached = await readFirstPage(c);
+      if (cached?.isFresh) {
+        return new Response(cached.entry.body, {
+          headers: { 'Content-Type': 'application/json', 'Cache-Control': LIST_CACHE },
+        });
+      }
+      const { listed } = await listFirstPage(c);
+      if (!listed.ok) return indexFailureResponse(listed);
+      return c.json(listed.data, 200, { 'Cache-Control': LIST_CACHE });
+    }
+
+    const q = c.req.query('q');
+    const listed = await listImages(c.env, {
+      cursor: c.req.query('cursor'),
+      limit: c.req.query('limit'),
+      q,
+    });
+    if (!listed.ok) return indexFailureResponse(listed);
+    return c.json(listed.data, 200, { 'Cache-Control': q ? PRIVATE_NO_STORE : LIST_CACHE });
   });
 
   // The shell goes out before the index answers, so the title and fonts never wait for the photos.

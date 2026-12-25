@@ -314,6 +314,37 @@ describe('HTTP caching', () => {
       expect(await second.json()).toEqual(await first.json());
     });
 
+    describe('an entry older than a minute', () => {
+      const LATER = 61_000;
+      beforeEach(() => void vi.useFakeTimers({ toFake: ['Date'] }));
+      afterEach(() => void vi.useRealTimers());
+
+      it('is still used for the page, which says how old it is, and is refreshed after', async () => {
+        const listedAt = Date.now();
+        await get(FIRST_PAGE);
+        vi.setSystemTime(listedAt + LATER);
+
+        expect(await (await get('/')).text()).toContain(`"listedAt":${listedAt}`);
+        expect(listCalls()).toBe(2);
+        expect(await (await get('/')).text()).toContain(`"listedAt":${listedAt + LATER}`);
+        expect(listCalls()).toBe(2);
+      });
+
+      it('is not used for the API', async () => {
+        await get(FIRST_PAGE);
+        vi.setSystemTime(Date.now() + LATER);
+        await get(FIRST_PAGE);
+        expect(listCalls()).toBe(2);
+      });
+    });
+
+    it('never tells clients or shared caches to keep the list longer than a minute', async () => {
+      await get(FIRST_PAGE);
+      const cached = await get(FIRST_PAGE);
+      expect(Number(directives(cached).get('s-maxage'))).toBeLessThanOrEqual(60);
+      expect(cached.headers.has('X-Listed-At')).toBe(false);
+    });
+
     it('keeps the browser lifetime of the photo list short', async () => {
       const maxAge = Number(directives(await get(FIRST_PAGE)).get('max-age'));
       expect(maxAge).toBeGreaterThan(0);

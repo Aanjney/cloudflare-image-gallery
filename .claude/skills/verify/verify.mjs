@@ -563,6 +563,30 @@ async function checkSize(browser, size) {
     return `${drawer ? 'drawer menu, ' : ''}search found the upload`;
   });
 
+  await check(name('saved page'), async () => {
+    await page.goto('/');
+    const saved = `caches.open('gallery-page-v1').then(c => c.match('/')).then(r => !!r)`;
+    await page.waitFor(saved, 'the service worker to save the page', 12000);
+    // Pretend the page was saved before the upload above.
+    await page.evaluate(`caches.open('gallery-page-v1').then(async (cache) => {
+      const saved = await cache.match('/');
+      const html = (await saved.text()).replace(/const FIRST_PAGE = (.*);/, (_, json) => {
+        const list = JSON.parse(json);
+        list.items = list.items.filter((item) => item.location !== '${location}');
+        return 'const FIRST_PAGE = ' + JSON.stringify(list) + ';';
+      });
+      await cache.put('/', new Response(html, { headers: saved.headers }));
+    })`);
+    await page.goto('/');
+    assert(
+      (await page.evaluate(`performance.getEntriesByType('navigation')[0].workerStart`)) > 0,
+      'the service worker did not answer',
+    );
+    const total = await page.evaluate(COUNT);
+    await page.waitFor(`document.querySelectorAll('.frame').length === ${total}`, `${total} tiles`);
+    return 'the older page caught up with the upload';
+  });
+
   await check(name('console'), async () => {
     assert(
       !page.errors.length,

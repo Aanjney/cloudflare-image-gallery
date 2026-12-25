@@ -1,3 +1,4 @@
+import { LIST_FRESH_SECONDS } from '../../app/cacheControl';
 import { GALLERY_FIRST_PAGE_PATH } from '../../domain/contract';
 import {
   GALLERY_GRID_DEFAULT_VARIANT,
@@ -14,14 +15,19 @@ import {
 import { emitThemeToggle } from '../shared/theme';
 import { CLS, CONTACT_EMAIL, ICON, ID, STRIP_SIZES } from './markup';
 import { ROLL_PHOTOS } from './photos';
+import { SERVICE_WORKER_ON, SERVICE_WORKER_PATH } from './serviceWorker';
 import { SPARE_TONES, STOCKS, THEME_COLORS } from './stocks';
+
+/** The first page of photos and when the index listed them, in epoch milliseconds. */
+export type ListedPage = ListResponse & { listedAt: number };
 
 /** JSON inside a script tag. Escaping "<" stops a caption from closing the tag. */
 const inlineJson = (value: unknown) => JSON.stringify(value).replaceAll('<', '\\u003c');
 
 /** Only what the page shows, because it ships inside the HTML. */
-const toBrowserPage = ({ items, cursor }: ListResponse) => ({
+const toBrowserPage = ({ items, cursor, listedAt }: ListedPage) => ({
   cursor,
+  listedAt,
   items: items.map(
     ({ id, width, height, alt, placeholder, cameraBody, filmStock, location, year }) => ({
       id,
@@ -39,7 +45,7 @@ const toBrowserPage = ({ items, cursor }: ListResponse) => ({
 
 /** `stripIds` are the photos the page preloads, in the order the strip shows them. */
 export function buildGalleryScript(
-  firstPage: ListResponse | null = null,
+  firstPage: ListedPage | null = null,
   stripIds: string[] = [],
 ): string {
   return wrapClientIife(`${emitBrowserByIdHelper()}
@@ -50,6 +56,10 @@ ${emitThemeToggle(THEME_COLORS)}
 
   const FIRST_PAGE = ${inlineJson(firstPage && toBrowserPage(firstPage))};
   const STRIP_IDS = ${inlineJson(stripIds)};
+  /* The service worker removes the image preloads from the page it saves. */
+  const isSavedPage = STRIP_IDS.length > 0 && !document.querySelector('link[as=image]');
+  /* The edge can also hand out an older page. Either way the script then asks for the current list. */
+  const isOldPage = !!FIRST_PAGE && (isSavedPage || Math.abs(Date.now() - FIRST_PAGE.listedAt) > ${LIST_FRESH_SECONDS * 1000});
   const STOCKS = ${JSON.stringify(STOCKS)};
   const SPARE_TONES = ${JSON.stringify(SPARE_TONES)};
   const DEFAULT_VARIANT = ${JSON.stringify(GALLERY_GRID_DEFAULT_VARIANT)};
@@ -104,6 +114,7 @@ ${emitThemeToggle(THEME_COLORS)}
   let order = [];
   let currentId = null;
   const frames = new Map();
+  const known = new Set();
   const preloaded = new Map();
 
   function el(tag, className, text) {
@@ -160,6 +171,7 @@ ${emitThemeToggle(THEME_COLORS)}
 
   /* ---- Photos ---- */
 
+  let rollCount = 0;
   function rollFor(item) {
     const raw = (item.filmStock || '').trim();
     const stock = STOCKS.find((s) => raw.toUpperCase().includes(s.match));
@@ -173,7 +185,7 @@ ${emitThemeToggle(THEME_COLORS)}
       photo: (stock && stock.photo) || ${JSON.stringify(ROLL_PHOTOS.unlabelled)},
       tone: stock ? stock.tone : SPARE_TONES[spares % SPARE_TONES.length],
       rank: stock ? STOCKS.indexOf(stock) : STOCKS.length,
-      number: rolls.length + 1,
+      number: ++rollCount,
       places: [],
     };
     rolls.push(roll);
@@ -298,6 +310,24 @@ ${emitThemeToggle(THEME_COLORS)}
   const reel = { items: [], next: 0, step: 0, width: 0, rate: 1, visible: false, advance: null };
   reel.paused = calm.matches || isSlowLink;
 
+  /* The last photos the strip showed, newest first. A page saved by the service worker has no
+     preloads. It starts with these, because the browser still has their images. */
+  const MEMORY_KEY = 'strip';
+  const MEMORY_SIZE = 6;
+  function remembered() {
+    try { return JSON.parse(localStorage.getItem(MEMORY_KEY)) || []; } catch (e) { return []; }
+  }
+  strip.addEventListener('load', ({ target: { dataset: { id } } }) => {
+    const ids = [id].concat(remembered().filter((other) => other !== id)).slice(0, MEMORY_SIZE);
+    try { localStorage.setItem(MEMORY_KEY, JSON.stringify(ids)); } catch (e) {}
+  }, true);
+
+  /* Shows the placeholder colour instead of a broken image. */
+  strip.addEventListener('error', ({ target }) => {
+    target.removeAttribute('srcset');
+    target.removeAttribute('src');
+  }, true);
+
   function showOnStrip(img) {
     const item = reel.items[reel.next++ % reel.items.length];
     /* Later pages join the queue on the next lap. */
@@ -312,8 +342,10 @@ ${emitThemeToggle(THEME_COLORS)}
   function fillStrip() {
     if (!reel.items.length) {
       /* The first two places wait in the canister. The preloaded photos go right behind them, where they show. */
-      const rest = shuffle(order.filter((item) => !STRIP_IDS.includes(item.id)));
-      reel.items = rest.splice(0, 2).concat(STRIP_IDS.map((id) => order.find((item) => item.id === id)).filter(Boolean), rest);
+const saved = isSavedPage ? remembered() : [];
+      const ids = saved.length ? saved : STRIP_IDS;
+      const rest = shuffle(order.filter((item) => !ids.includes(item.id)));
+      reel.items = rest.splice(0, 2).concat(ids.map((id) => order.find((item) => item.id === id)).filter(Boolean), rest);
     }
     strip.replaceChildren(el('img'));
     reel.width = strip.firstChild.getBoundingClientRect().width;
@@ -439,35 +471,87 @@ ${emitThemeToggle(THEME_COLORS)}
 
   /* ---- Loading ---- */
 
-  function start() {
-    const known = new Set();
-    let failed = false;
-    let stripSettled = null;
-    let work = Promise.resolve();
-    async function addPage(items) {
-      /* Pages can overlap when photos are added or deleted between requests. */
-      const page = shuffle(items.filter((item) => !known.has(item.id) && known.add(item.id)));
-      if (!page.length) return;
-      addItems(page);
-      stripSettled = stripSettled || fillStrip();
-      runFilm();
-      await layOut();
-      page.forEach((item) => {
-        const { frame } = frames.get(item.id);
-        seen.observe(frame);
-        middle.observe(frame);
-      });
-      stripSettled.then(() => loadFrames(page));
-      if (!prints) nearEnd.observe(end);
-      if (carousel.open) showDetails();
-    }
-    return forEachImagePage(${JSON.stringify(GALLERY_FIRST_PAGE_PATH)}, (items) => {
-      work = work.then(() => addPage(items));
-    }, () => { failed = true; }, undefined, FIRST_PAGE).then(() => work).then(() => {
-      if (order.length) return;
-      grid.removeAttribute('aria-busy');
-      grid.append(el('p', 'message', failed ? "Photos didn't load. Refresh the page to try again." : 'No photos yet.'));
+  let stripSettled = null;
+  let work = Promise.resolve();
+  const later = (step) => { work = work.then(step); };
+
+  async function addPage(items) {
+    /* Pages can overlap when photos are added or deleted between requests. */
+    const page = shuffle(items.filter((item) => !known.has(item.id) && known.add(item.id)));
+    if (!page.length) return;
+    addItems(page);
+    stripSettled = stripSettled || fillStrip();
+    runFilm();
+    await layOut();
+    page.forEach((item) => {
+      const { frame } = frames.get(item.id);
+      seen.observe(frame);
+      middle.observe(frame);
     });
+    stripSettled.then(() => loadFrames(page.filter((item) => frames.has(item.id))));
+    if (!prints) nearEnd.observe(end);
+    if (carousel.open) showDetails();
+  }
+
+  function removeItem(item) {
+    const { id, roll } = item;
+    const { frame } = frames.get(id);
+    seen.unobserve(frame);
+    middle.unobserve(frame);
+    frame.remove();
+    frames.delete(id);
+    preloaded.delete(id);
+    known.delete(id);
+    order = order.filter((other) => other !== item);
+    reel.items = reel.items.filter((other) => other !== item);
+    [...table.children].forEach((print) => { if (print.dataset.id === id) print.remove(); });
+    pile = pile.filter((other) => other !== item);
+    nextPrint = null;
+    roll.places.forEach((place) => { place.items = place.items.filter((other) => other !== item); });
+    roll.places = roll.places.filter((place) => place.items.length);
+    if (roll.places.length) return;
+    middle.unobserve(roll.section);
+    roll.section.remove();
+    roll.link.remove();
+    rolls.splice(rolls.indexOf(roll), 1);
+  }
+
+  const SHOWN_FIELDS = ['width', 'height', 'alt', 'placeholder', 'cameraBody', 'filmStock', 'location', 'year'];
+  const isUnchanged = (a, b) => b && SHOWN_FIELDS.every((field) => (a[field] || '') === (b[field] || ''));
+
+  /* Makes an older page match the current list. An edited photo leaves and comes back in its new place. */
+  async function update(items) {
+    if (carousel.open) await new Promise((resolve) => carousel.addEventListener('close', resolve, { once: true }));
+    const current = new Map(items.map((item) => [item.id, item]));
+    order.filter((item) => !isUnchanged(item, current.get(item.id))).forEach(removeItem);
+    await addPage(items);
+    if (!order.length) {
+      if (reel.advance) reel.advance.cancel();
+      reel.advance = null;
+      reel.step = 0;
+      strip.replaceChildren();
+      return;
+    }
+    [...strip.children].forEach((img) => { if (!frames.has(img.dataset.id)) showOnStrip(img); });
+  }
+
+  function readList(onItems, firstPage) {
+    let failed = false;
+    return forEachImagePage(${JSON.stringify(GALLERY_FIRST_PAGE_PATH)}, onItems, () => { failed = true; }, undefined, firstPage).then(() => failed);
+  }
+
+  async function start() {
+    let failed = await readList((items) => later(() => addPage(items)), FIRST_PAGE);
+    if (isOldPage) {
+      const items = [];
+      failed = await readList((page) => items.push(...page));
+      /* Without an answer the older page stays. That is also how the page works offline. */
+      if (!failed) later(() => update(items));
+    }
+    await work;
+    if (order.length) return;
+    grid.removeAttribute('aria-busy');
+    grid.append(el('p', 'message', failed ? "Photos didn't load. Refresh the page to try again." : 'No photos yet.'));
   }
 
   /* ---- Viewer ---- */
@@ -703,6 +787,7 @@ ${emitThemeToggle(THEME_COLORS)}
     if (!pile.length) pile = shuffle(order.slice());
     const item = pile.pop();
     const print = el('button', 'print');
+    print.dataset.id = item.id;
     print.type = 'button';
     print.style.setProperty('--ar', item.ratio.toFixed(4));
     print.style.setProperty('--k', item.ratio < 1 ? 0.72 : 1);
@@ -811,5 +896,13 @@ ${emitThemeToggle(THEME_COLORS)}
   const begin = () => { if (!started) { started = true; start(); } };
   if (!FIRST_PAGE) begin();
   requestAnimationFrame(() => setTimeout(begin));
-  setTimeout(begin, 250);`);
+  setTimeout(begin, 250);
+
+  /* ---- The next visit ---- */
+
+  if (${SERVICE_WORKER_ON} && navigator.serviceWorker && !isSlowLink) {
+    addEventListener('load', () => setTimeout(() => {
+      navigator.serviceWorker.register(${JSON.stringify(SERVICE_WORKER_PATH)}).catch(() => {});
+    }, 3000));
+  }`);
 }

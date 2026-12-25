@@ -5,6 +5,7 @@ import { LIST_LIMITS } from '../domain/contract';
 import { SITEMAP_IMAGE_VARIANT, formatPref, imagePath } from '../domain/imageVariants';
 import { FONTS, FONT_PATH } from '../pages/gallery/fonts';
 import { CREDITS, CREDITS_PATH, PHOTOS, PHOTOS_AVIF, PHOTO_PATH } from '../pages/gallery/photos';
+import { SERVICE_WORKER_PATH, serviceWorkerScript } from '../pages/gallery/serviceWorker';
 import type { GalleryApp } from '../types';
 
 const faviconHeaders = {
@@ -33,6 +34,13 @@ export const registerSiteMetaRoutes = (app: GalleryApp) => {
       });
     });
   }
+
+  app.get(SERVICE_WORKER_PATH, (c) =>
+    c.body(serviceWorkerScript(), 200, {
+      'Content-Type': 'text/javascript; charset=utf-8',
+      'Cache-Control': 'no-cache',
+    }),
+  );
 
   app.get(CREDITS_PATH, (c) =>
     c.text(CREDITS, 200, { 'Content-Type': 'text/plain; charset=utf-8' }),

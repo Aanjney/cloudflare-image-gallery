@@ -1,8 +1,7 @@
 import { GALLERY_GRID_VARIANTS, imagePath } from '../../domain/imageVariants';
-import type { ListResponse } from '../../types';
 import { emitThemeBootstrap } from '../shared/theme';
 import { STRIP_SIZES, buildGalleryBody } from './markup';
-import { buildGalleryScript } from './script';
+import { buildGalleryScript, type ListedPage } from './script';
 import { THEME_COLORS } from './stocks';
 import { buildGalleryStyles } from './styles';
 
@@ -66,7 +65,7 @@ ${BODY}
 }
 
 /** The rest of the page. Without a first page, the browser requests it from the API instead. */
-export function buildGalleryTail(firstPage: ListResponse | null): string {
+export function buildGalleryTail(firstPage: ListedPage | null): string {
   const stripIds = pickSome(firstPage?.items ?? [], STRIP_PRELOADS).map(({ id }) => id);
   return `${stripIds.map(stripPreload).join('\n')}
 ${slim(buildGalleryScript(firstPage, stripIds))}
@@ -74,5 +73,5 @@ ${slim(buildGalleryScript(firstPage, stripIds))}
 </html>`;
 }
 
-export const buildGalleryHTML = (baseUrl: string, firstPage: ListResponse | null = null) =>
+export const buildGalleryHTML = (baseUrl: string, firstPage: ListedPage | null = null) =>
   buildGalleryShell(baseUrl) + buildGalleryTail(firstPage);
