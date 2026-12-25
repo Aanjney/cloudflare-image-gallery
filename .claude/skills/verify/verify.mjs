@@ -402,6 +402,9 @@ async function checkSize(browser, size) {
       `[...document.querySelectorAll('.frame img')].every(i => i.complete && i.naturalWidth > 0)`,
       'all images to load',
     );
+    // Photos once flashed orange as they scrolled in, from an animated cover over each one.
+    const cover = `getComputedStyle(document.querySelector('.frame.loaded .shot'), '::after').animationName`;
+    assert((await page.evaluate(cover)) === 'none', 'a photo in the grid has an animated cover');
     // Workers have no clock while a script loads, so a year worked out then reads 1970.
     const legal = await page.evaluate(`document.querySelector('.end-legal').textContent`);
     assert(legal.includes(String(new Date().getFullYear())), `footer says ${legal}`);
