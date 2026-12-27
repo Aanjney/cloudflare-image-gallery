@@ -30,7 +30,7 @@ const imgRequest = (query: string, init: RequestInit = {}) =>
 
 describe('/img transform parameter handling', () => {
   let cache: FakeCache;
-  let fetchMock: Mock<any[], Promise<Response>>;
+  let fetchMock: Mock<(...args: any[]) => Promise<Response>>;
   let pending: Promise<unknown>[];
 
   beforeEach(() => {

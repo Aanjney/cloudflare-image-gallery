@@ -6,7 +6,7 @@ const TILE = '/img/p1?w=480&q=78&fmt=auto';
 
 describe('resized images stored in R2', () => {
   let cache: FakeCache;
-  let resize: Mock<any[], Promise<Response>>;
+  let resize: Mock<(...args: any[]) => Promise<Response>>;
   let world: ReturnType<typeof indexWorld>;
 
   beforeEach(async () => {

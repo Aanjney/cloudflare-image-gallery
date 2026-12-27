@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RETRY_POLICIES } from '../src/app/retry';
 import { LIST_LIMITS } from '../src/domain/contract';
 import type { ImageMeta } from '../src/domain/imageMeta';
-import { ORIGIN, indexWorld as world } from './support/fakes';
+import { indexWorld as world } from './support/fakes';
 
 const UPLOAD_ID = '0b7c6f8e-3d2a-4c1b-9e8f-1a2b3c4d5e6f';
 
@@ -78,6 +78,14 @@ describe('delete converges after partial failure', () => {
 });
 
 describe('upload', () => {
+  it('parses the upload without buffering a second copy of it', async () => {
+    const buffered = vi.spyOn(Request.prototype, 'arrayBuffer');
+    const w = world();
+
+    expect((await w.upload()).status).toBe(200);
+    expect(buffered).not.toHaveBeenCalled();
+  });
+
   it('removes the R2 object when the index add throws', async () => {
     const w = world();
     w.setHook((path) => {

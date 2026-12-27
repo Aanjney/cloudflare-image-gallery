@@ -91,6 +91,7 @@ test/
   retry.test.ts
   routes.test.ts
   security.test.ts
+  serviceWorker.test.ts
   storedVariants.test.ts
   support/fakes.ts      Shared fakes: DO storage, Cache API, in-memory R2
 docs/STATE_MACHINES.md  State machines, fixed issues and known limits

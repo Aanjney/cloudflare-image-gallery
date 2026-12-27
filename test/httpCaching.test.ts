@@ -85,7 +85,7 @@ const jsonPost = (path: string, body: unknown) =>
 
 describe('HTTP caching', () => {
   let cache: FakeCache;
-  let resizeFetch: Mock<any[], Promise<Response>>;
+  let resizeFetch: Mock<(...args: any[]) => Promise<Response>>;
   let index: ReturnType<typeof makeIndex>;
   let env: ReturnType<typeof makeEnv>;
   let pending: Promise<unknown>[];
