@@ -576,7 +576,9 @@ describe('admin upload queue', () => {
 
   it('builds a v4 uploadId from getRandomValues when randomUUID is missing', async () => {
     const h = runAdmin(listOf([]), {
-      crypto: { getRandomValues: (a: Uint8Array) => globalThis.crypto.getRandomValues(a) },
+      crypto: {
+        getRandomValues: (a: Uint8Array<ArrayBuffer>) => globalThis.crypto.getRandomValues(a),
+      },
     });
     await addFiles(h, ['a.jpg']);
     h.$('#startUpload').click();

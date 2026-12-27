@@ -11,17 +11,14 @@
     "format": "prettier -w ."
   },
   "dependencies": {
-    "hono": "^4.3.11"
+    "hono": "^5.0.6"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^5.20260722.1",
+    "@cloudflare/workers-types": "^5.20261223.1",
     "happy-dom": "^21.0.4",
-    "prettier": "^3.3.3",
-    "typescript": "^5.3.3",
-    "vitest": "^1.6.0",
-    "wrangler": "^4.54.0"
-  },
-  "overrides": {
-    "rollup": "npm:@rollup/wasm-node@^4.62.3"
+    "prettier": "^3.10.3",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.177.0"
   }
 }

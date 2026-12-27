@@ -155,7 +155,8 @@ export const registerAdminRoutes = (app: GalleryApp) => {
       return c.json(tooLarge, 413);
     }
 
-    const form = await c.req.formData();
+    // c.req.formData() would also keep the raw body, so a 50 MB upload would need 100 MB of the Worker's 128 MB.
+    const form = await c.req.raw.formData();
     const files = form.getAll('file').filter((f): f is File => f instanceof File);
     if (!files.length) return c.json({ error: 'file field (File) is required' }, 400);
     if (files.length > 1) return c.json({ error: 'Send one file per upload request' }, 400);

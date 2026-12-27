@@ -18,7 +18,7 @@ const makeWorld = () => {
 };
 
 describe('edge cache after a delete', () => {
-  let resizeFetch: Mock<any[], Promise<Response>>;
+  let resizeFetch: Mock<(...args: any[]) => Promise<Response>>;
 
   beforeEach(() => {
     vi.stubGlobal('caches', { default: new FakeCache() });
